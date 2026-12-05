@@ -14,7 +14,7 @@ CREATE TABLE pkg_user (
   email VARCHAR(100), typepaid TINYINT DEFAULT 0
 );
 INSERT INTO pkg_user (id, id_group, id_plan, username, password, credit, active, creationdate, firstname, lastname, email) VALUES
- (1, 1, 1, 'root',        'adminpass',                          0.00000, 1, '2023-01-01 10:00:00', 'Admin', '', 'admin@example.org'),
+ (1, 1, 1, 'root',        '74913f5cd5f61ec0bcfdb775414c2fb3d161b620', 0.00000, 1, '2023-01-01 10:00:00', 'Admin', '', 'admin@example.org'),
  (2, 3, 1, '4917000001',  'plainpw1',                          12.34567, 1, '2023-02-01 10:00:00', 'Abel', 'Test', 'abel@example.org'),
  (3, 3, 1, '4917000002',  '5f4dcc3b5aa765d61d8327deb882cf99',  0.10000, 1, '2023-03-01 10:00:00', 'Bea', 'Test', 'bea@example.org'),
  (4, 3, 1, '4917000003',  'oldpw',                             49.00000, 0, '2023-04-01 10:00:00', 'Cy', 'Inactive', '');
