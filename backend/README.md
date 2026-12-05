@@ -35,7 +35,8 @@ All commands run on the server as root unless noted.
 
 ### Phase 0 — API fix and backups
 
-1. Deploy the fixed `webAPI/magnusbillingApi.php` (from this repo) to `/var/www/html/webAPI/`, and add to
+1. Deploy the fixed MagnusBilling-backed API — `backend/rollback/magnusbillingApi-mbilling.php` (since Phase 5
+   `webAPI/magnusbillingApi.php` is the alias of the new API) — as `/var/www/html/webAPI/magnusbillingApi.php`, and add to
    its `config.php`: `define('REFILL_REQUEST_LOG', '/var/lib/sinitphone/refill-requests.log');`
    (`install -d -m 770 -o root -g www-data /var/lib/sinitphone`). Check:
    `curl -s 'https://synitlabs.de/webAPI/magnusbillingApi.php?action=user_info&username=x'` → `Credentials required`.
@@ -48,8 +49,9 @@ All commands run on the server as root unless noted.
 ### Phase 1 — database and migration
 
 ```bash
-scp -r backend root@synitlabs.de:/root/sinitphone-backend        # from your machine
-cd /root/sinitphone-backend && bash tools/install.sh
+# from your machine, in SinitPhoneApp/ (cutover.sh later needs webAPI/ next to backend/):
+scp -r backend webAPI root@synitlabs.de:/root/sinitphone/
+cd /root/sinitphone/backend && bash tools/install.sh
 mysql -e "CREATE DATABASE sinitphone CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 mysql -e "CREATE USER 'sinitphone'@'localhost' IDENTIFIED BY '<pw>'; GRANT SELECT,INSERT,UPDATE,DELETE ON sinitphone.* TO 'sinitphone'@'localhost'"
 mysql sinitphone < /opt/sinitphone/sql/schema.sql
@@ -102,7 +104,7 @@ becomes an alias of `api.php` at the cutover. `ProjectWebSites/public/sinitphone
 here now — delete the old copies on the server: `rm -r /var/www/html/sinitphone/{magnusbillingApi.php,vendor,test_api.php,config.php,config.sample.php}`.
 
 1. Copy `webAPI/api.php`, `webAPI/sinitphone_bootstrap.php` and `webAPI/admin/` to `/var/www/html/webAPI/`
-   (not `magnusbillingApi.php` yet). `bash tools/install.sh` again for the new `lib/` files.
+   (**not** `magnusbillingApi.php` — that switches the live API; `cutover.sh` does it). `bash tools/install.sh` again for the new `lib/` files.
 2. In `/etc/sinitphone/config.php` set the `ami` user (see Phase 6 for creating it now instead of later).
 3. Let the web server write the generated SIP files (they aren't included by `sip.conf` before the cutover):
    ```bash
@@ -119,3 +121,27 @@ here now — delete the old copies on the server: `rm -r /var/www/html/sinitphon
 API rules: every action needs `username` + `password` in the POST body (never the URL), failed logins are
 limited per username+IP and per IP (`login_max_attempts`, `login_window_seconds`), plain HTTP is refused
 (`require_https`), `manual_refill` only creates a *pending* top-up that an admin confirms under *Top-ups*.
+
+### Phase 5 — cutover (~30 min at a quiet time)
+
+Before the day:
+- Compare the generated SIP config with MagnusBilling's:
+  `php /opt/sinitphone/tools/generate-sip-config.php --print` vs. `/etc/asterisk/sip_magnus_user.conf`,
+  `sip_magnus.conf`, `sip_magnus_register.conf`. Peer names, secrets, the trunk name/host/login and the
+  register line must match; add any trunk option MagnusBilling sets that we lack (e.g. `fromdomain`) in
+  `lib/SipConfig.php`.
+- Copy the current repo state to the server again (`scp -r backend webAPI …`, `bash tools/install.sh`).
+
+Cutover:
+```bash
+bash /root/sinitphone/backend/tools/cutover.sh
+```
+It checks everything first and changes nothing until you type `yes`. Then: backups to
+`/root/backups/cutover-<stamp>/`, final migration, `meta.cutover_at` set (the migration refuses to run from now
+on), SIP files generated, the three `#include sip_magnus*.conf` in `sip.conf` replaced, API switched
+(`magnusbillingApi.php` → alias of `api.php`, admin page installed), `sip reload` + `dialplan reload`.
+Phones need no changes. Then make test calls and log in to the app.
+
+Rollback (< 1 min): `bash /root/sinitphone/backend/tools/rollback.sh /root/backups/cutover-<stamp>` — writes
+balances changed since the cutover back to `mbilling` (`tools/rollback-balances.php`), restores `sip.conf` and
+the MagnusBilling API, reloads, clears `cutover_at`.
