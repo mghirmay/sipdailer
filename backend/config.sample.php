@@ -3,10 +3,8 @@
  * sinitPHONE backend configuration.
  *
  * Install on the server as /etc/sinitphone/config.php (outside the web root):
- *   install -d -m 750 -o root -g www-data /etc/sinitphone
- *   install -m 640 -o root -g www-data config.sample.php /etc/sinitphone/config.php
- * The Asterisk AGI script also reads it, so the asterisk user needs read access too
- * (e.g. `setfacl -m u:asterisk:r /etc/sinitphone/config.php`, and x on the directory).
+ *   tools/install.sh does it: owner root, group asterisk, mode 640 (the AGI runs as asterisk; Apache and
+ *   php-fpm run as www-data, which is in the asterisk group on synitlabs.de).
  *
  * Another path can be given in the SINITPHONE_CONFIG environment variable (used by the tests).
  */

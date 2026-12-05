@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS trunks (
     fromuser    VARCHAR(80)  NOT NULL DEFAULT '',      -- chan_sip fromuser (defaults to username)
     fromdomain  VARCHAR(120) NOT NULL DEFAULT '',
     register    TINYINT(1)   NOT NULL DEFAULT 0,
+    -- 0 = no chan_sip peer/registration is written; Dial(SIP/<name>/…) then goes straight to host <name>
+    -- unauthenticated. That is how MagnusBilling reaches voicetrading.com (accepted by our server's IP),
+    -- so the migration doesn't change it (set by hand, see README Phase 1).
+    define_peer TINYINT(1)   NOT NULL DEFAULT 1,
     dial_prefix VARCHAR(20)  NOT NULL DEFAULT '',      -- prepended to the international number, e.g. 00000
     codecs      VARCHAR(100) NOT NULL DEFAULT 'alaw,ulaw,gsm,g729',
     active      TINYINT(1)   NOT NULL DEFAULT 1,

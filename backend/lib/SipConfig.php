@@ -79,7 +79,7 @@ class SinitSipConfig
     public function trunksConf()
     {
         $out = self::header('Trunks');
-        foreach ($this->db->query('SELECT * FROM trunks WHERE active = 1 ORDER BY name') as $t) {
+        foreach ($this->db->query('SELECT * FROM trunks WHERE active = 1 AND define_peer = 1 ORDER BY name') as $t) {
             if (!self::validPeerName($t['name'])) {
                 throw new InvalidArgumentException("Invalid trunk name: {$t['name']}");
             }
@@ -105,7 +105,7 @@ class SinitSipConfig
     public function registerConf()
     {
         $out = self::header('Trunk registrations');
-        foreach ($this->db->query('SELECT * FROM trunks WHERE active = 1 AND register = 1 ORDER BY name') as $t) {
+        foreach ($this->db->query('SELECT * FROM trunks WHERE active = 1 AND define_peer = 1 AND register = 1 ORDER BY name') as $t) {
             $user = self::value($t['username'], 'username');
             $secret = self::value($t['secret'], 'secret');
             if (preg_match('/[:@\/]/', $user . $secret)) {

@@ -19,16 +19,15 @@ chmod 755 "$DEST"/tools/*.sh
 
 install -m 755 "$SRC/agi/sinitphone.php" /var/lib/asterisk/agi-bin/sinitphone.php
 
-install -d -m 750 -o root -g www-data /etc/sinitphone
+# Config readable by the AGI (runs as asterisk, without supplementary groups) and by Apache/php-fpm
+# (www-data, which on this server is also in the asterisk group) — not by anyone else.
+install -d -m 750 -o root -g asterisk /etc/sinitphone
 if [[ ! -f /etc/sinitphone/config.php ]]; then
-  install -m 640 -o root -g www-data "$SRC/config.sample.php" /etc/sinitphone/config.php
+  install -m 640 -o root -g asterisk "$SRC/config.sample.php" /etc/sinitphone/config.php
   echo ">> Created /etc/sinitphone/config.php from the sample — fill in the passwords."
 fi
-# The AGI runs as the asterisk user and needs to read the config.
-if id asterisk >/dev/null 2>&1 && command -v setfacl >/dev/null; then
-  setfacl -m u:asterisk:rx /etc/sinitphone
-  setfacl -m u:asterisk:r /etc/sinitphone/config.php
-fi
+chgrp asterisk /etc/sinitphone /etc/sinitphone/config.php
+chmod 750 /etc/sinitphone; chmod 640 /etc/sinitphone/config.php
 install -d -m 770 -o root -g www-data /var/lib/sinitphone
 
 echo "Installed to $DEST and /var/lib/asterisk/agi-bin/sinitphone.php"

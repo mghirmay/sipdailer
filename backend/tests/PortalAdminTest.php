@@ -197,6 +197,13 @@ function test_sip_config_generation()
     array_map('unlink', glob("$dir/*"));
     rmdir($dir);
 
+    // A trunk reached by host name only (how MagnusBilling uses voicetrading.com): no peer, no register line.
+    $db->exec("UPDATE trunks SET define_peer = 0");
+    assert_true(strpos($g->trunksConf(), '[voicetrading.com]') === false);
+    assert_eq(0, substr_count($g->registerConf(), 'register =>'));
+    $migrated = (new MbillingMigration(db_pdo('sp_test_mbilling'), $db, []))->run();
+    assert_eq('0', (string)$db->query('SELECT define_peer FROM trunks')->fetchColumn(), 're-migration keeps define_peer');
+
     $db->exec("UPDATE sip_accounts SET secret = 'a\nb' WHERE name = '4917000001'");
     try { $g->usersConf(); throw new Exception('newline accepted'); } catch (InvalidArgumentException $e) {}
 }

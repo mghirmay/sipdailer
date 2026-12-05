@@ -63,6 +63,12 @@ php /opt/sinitphone/migrate/migrate-from-mbilling.php
 
 The report must show the same credit total for both databases.
 
+**voicetrading.com has no SIP peer** (checked 2026-12-05): MagnusBilling dials `SIP/voicetrading.com/00000<number>`
+straight to the host without registering or authenticating (voicetrading accepts our server's IP), and the login
+stored in `pkg_trunk` hasn't been used since at least 2023. To keep exactly that behaviour:
+`mysql sinitphone -e "UPDATE trunks SET define_peer = 0 WHERE name = 'voicetrading.com'"` (re-runs of the
+migration keep it). Only switch it to 1 after testing the trunk login with voicetrading.
+
 ### Phase 2/3 — AGI and side-by-side test with one account
 
 1. **Check MagnusBilling's real dial string** before trusting ours: make a call through MagnusBilling while
