@@ -1,0 +1,74 @@
+<?php
+/**
+ * sinitPHONE backend configuration.
+ *
+ * Install on the server as /etc/sinitphone/config.php (outside the web root):
+ *   install -d -m 750 -o root -g www-data /etc/sinitphone
+ *   install -m 640 -o root -g www-data config.sample.php /etc/sinitphone/config.php
+ * The Asterisk AGI script also reads it, so the asterisk user needs read access too
+ * (e.g. `setfacl -m u:asterisk:r /etc/sinitphone/config.php`, and x on the directory).
+ *
+ * Another path can be given in the SINITPHONE_CONFIG environment variable (used by the tests).
+ */
+return [
+    // New database (see sql/schema.sql).
+    'db' => [
+        'dsn'  => 'mysql:host=localhost;dbname=sinitphone;charset=utf8mb4',
+        'user' => 'sinitphone',
+        'pass' => 'CHANGE_ME',
+    ],
+
+    // Old MagnusBilling database, only read by migrate/migrate-from-mbilling.php and
+    // tools/rollback-balances.php (which writes balances back during a rollback).
+    'mbilling_db' => [
+        'dsn'  => 'mysql:host=localhost;dbname=mbilling;charset=utf8mb4',
+        'user' => 'mbillingUser',
+        'pass' => 'CHANGE_ME',
+    ],
+
+    // Numbers starting with a single 0 are national numbers of this country.
+    'default_country_code' => '49',
+
+    // Hard upper limit for one call, whatever the credit.
+    'max_call_seconds' => 7200,
+    // Calls the remaining credit pays for less than this many seconds are rejected up front.
+    'min_call_seconds' => 10,
+    // Simultaneous calls per customer (each call is allowed the full credit, so >1 could overspend).
+    'max_concurrent_calls' => 1,
+
+    // Sound files played when a call is rejected (Asterisk core sounds by default; MagnusBilling's own
+    // prompts live in /var/lib/asterisk/sounds/ too and can be used instead).
+    'sounds' => [
+        'no_rate'     => 'cannot-complete-as-dialed',
+        'no_credit'   => 'ss-noservice',
+        'inactive'    => 'ss-noservice',
+        'busy_limit'  => 'all-circuits-busy-now',
+    ],
+
+    // Asterisk Manager Interface, used by the admin page to run "sip reload" after SIP changes.
+    'ami' => [
+        'host'   => '127.0.0.1',
+        'port'   => 5038,
+        'user'   => 'sinitphone',
+        'secret' => 'CHANGE_ME',
+    ],
+
+    // Files written by tools/generate-sip-config.php (and by the admin page).
+    'asterisk' => [
+        'sip_users_conf'  => '/etc/asterisk/sip_sinitphone_users.conf',
+        'sip_trunks_conf' => '/etc/asterisk/sip_sinitphone_trunks.conf',
+        'sip_register_conf' => '/etc/asterisk/sip_sinitphone_register.conf',
+        'user_context'    => 'sinitphone',
+    ],
+
+    // Phase-0 API wrote pending PayPal refill requests here; the migration imports them.
+    'refill_request_log' => '/var/lib/sinitphone/refill-requests.log',
+
+    // Portal / API.
+    'paypal_name' => 'sinitpower@gmail.com',
+    'min_refill'  => 25,
+    'max_refill'  => 500,
+    // Failed logins per username+IP within login_window_seconds before further attempts are refused.
+    'login_max_attempts'   => 8,
+    'login_window_seconds' => 900,
+];
