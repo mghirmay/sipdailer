@@ -145,3 +145,25 @@ Phones need no changes. Then make test calls and log in to the app.
 Rollback (< 1 min): `bash /root/sinitphone/backend/tools/rollback.sh /root/backups/cutover-<stamp>` — writes
 balances changed since the cutover back to `mbilling` (`tools/rollback-balances.php`), restores `sip.conf` and
 the MagnusBilling API, reloads, clears `cutover_at`.
+
+### Phase 6 — decommission (after ~2 weeks without problems)
+
+Nothing here is automated on purpose; each step is easy to check by hand.
+
+1. **AMI**: add the user from `asterisk/manager_sinitphone.conf` (can be done any time before), set it in
+   `/etc/sinitphone/config.php`, `asterisk -rx "manager reload"`; then delete the `[magnus]` user (secret
+   `magnussolution`) from `manager.conf` and reload again. Check the admin page's "Rewrite SIP config" still reloads.
+2. **Cron**: remove the 16 `php /var/www/html/mbilling/cron.php …` lines from `crontab -e` (the Phase-0 backup has
+   a copy in `root-crontab.txt`).
+3. **Voicemail** (open question): either keep it with a static `voicemail.conf` (boxes from
+   `mbilling.pkg_voicemail_users`) and change `VoiceMailMain` in `extensions_sinitphone.conf` accordingly, or
+   remove the `*111` extension. Then turn off realtime: remove the `voicemail` line from `extconfig.conf` and
+   `noload => res_config_mysql.so` in `modules.conf`, `asterisk -rx "core restart when convenient"`.
+4. Remove `extensions_magnus.conf` / `sip_magnus*.conf` / `iax_magnus*.conf` includes and files (keep copies).
+5. **Web**: `mv /var/www/html/mbilling /root/mbilling-webroot-archive`; delete `/var/www/html/indexMBilling.php`
+   (and `ProjectWebSites/public/indexMBilling.php`), `webAPI/vendor/`, `webAPI/config.php`
+   (MagnusBilling API keys) and `backend/rollback/` in this repo — after this, rollback is no longer possible.
+6. **Database**: final `mysqldump mbilling | gzip` copied off the server, then `DROP DATABASE mbilling` and
+   `DROP USER 'mbillingUser'@'localhost'`; remove `mbilling_db` from `/etc/sinitphone/config.php`.
+7. Also on the server: switch off `Options Indexes` for `/var/www/html`.
+8. Update the docs: `SinitPhoneApp/CLAUDE.md` (web API section), the workspace `CLAUDE.md`, the plan.
