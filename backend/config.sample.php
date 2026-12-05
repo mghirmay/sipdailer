@@ -64,7 +64,8 @@ return [
     // Phase-0 API wrote pending PayPal refill requests here; the migration imports them.
     'refill_request_log' => '/var/lib/sinitphone/refill-requests.log',
 
-    // Portal / API.
+    // Portal / API. Requests over plain HTTP are refused unless this is false.
+    'require_https' => true,
     'paypal_name' => 'sinitpower@gmail.com',
     'min_refill'  => 25,
     'max_refill'  => 500,

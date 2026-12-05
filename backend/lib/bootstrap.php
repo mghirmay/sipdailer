@@ -4,8 +4,10 @@
  * PHP 7.4 compatible (the server runs Debian 11).
  */
 
-require_once __DIR__ . '/Billing.php';
-require_once __DIR__ . '/Passwords.php';
+foreach (['Billing', 'Passwords', 'Codecs', 'Agi', 'CallRouter', 'Ami', 'SipConfig', 'Portal', 'Admin'] as $sinitLib) {
+    require_once __DIR__ . '/' . $sinitLib . '.php';
+}
+unset($sinitLib);
 
 function sinitphone_config_path()
 {

@@ -218,7 +218,7 @@ class MbillingMigration
                 $this->count('sip accounts skipped');
                 continue;
             }
-            $codecs = self::cleanCodecs($s['allow']);
+            $codecs = SinitCodecs::clean($s['allow']);
             $active = $this->userActive($this->userMap[$mUser]);
             $upsert->execute([(int)$s['id'], $this->userMap[$mUser], $s['name'], $s['secret'],
                 (string)$s['callerid'], $codecs, $s['host'] ?: 'dynamic', $s['nat'] ?: 'force_rport,comedia', $active]);
@@ -231,16 +231,6 @@ class MbillingMigration
         $st = $this->dst->prepare('SELECT active FROM users WHERE id = ?');
         $st->execute([$userId]);
         return (int)$st->fetchColumn();
-    }
-
-    /** "gsm,alaw;ulaw" / "all" → "gsm,alaw,ulaw" (chan_sip allow list). */
-    public static function cleanCodecs($allow)
-    {
-        $parts = preg_split('/[,;\s]+/', strtolower((string)$allow), -1, PREG_SPLIT_NO_EMPTY);
-        $parts = array_values(array_unique(array_filter($parts, function ($c) {
-            return preg_match('/^[a-z0-9_]+$/', $c) && $c !== 'all';
-        })));
-        return $parts ? implode(',', $parts) : 'gsm,alaw,ulaw';
     }
 
     private function migrateTrunk()
@@ -269,7 +259,7 @@ class MbillingMigration
               secret = VALUES(secret), register = VALUES(register), dial_prefix = VALUES(dial_prefix),
               codecs = VALUES(codecs), active = VALUES(active)')
             ->execute([(int)$tr['id'], $tr['name'], $tr['host'], (string)$tr['username'], (string)$tr['secret'],
-                ((int)$tr['register'] === 1) ? 1 : 0, (string)$tr['prefix'], self::cleanCodecs($tr['allow']),
+                ((int)$tr['register'] === 1) ? 1 : 0, (string)$tr['prefix'], SinitCodecs::clean($tr['allow']),
                 ((int)$tr['status'] === 1) ? 1 : 0]);
         $find = $this->dst->prepare('SELECT id FROM trunks WHERE mbilling_id = ?');
         $find->execute([(int)$tr['id']]);

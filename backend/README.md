@@ -93,3 +93,29 @@ The report must show the same credit total for both databases.
 
 Billing failures never drop a call silently: they go to `/var/log/asterisk/sinitphone-billing-errors.log`
 with everything needed to bill by hand.
+
+### Phase 4 — new API, portal, admin page
+
+Code: `webAPI/api.php` (new API on `sinitphone`), `webAPI/admin/` (admin page), `webAPI/sinitphone_bootstrap.php`
+(finds `/opt/sinitphone/lib`). The portal (`webAPI/login.php`) keeps calling `magnusbillingApi.php`, which
+becomes an alias of `api.php` at the cutover. `ProjectWebSites/public/sinitphone/login.php` only redirects
+here now — delete the old copies on the server: `rm -r /var/www/html/sinitphone/{magnusbillingApi.php,vendor,test_api.php,config.php,config.sample.php}`.
+
+1. Copy `webAPI/api.php`, `webAPI/sinitphone_bootstrap.php` and `webAPI/admin/` to `/var/www/html/webAPI/`
+   (not `magnusbillingApi.php` yet). `bash tools/install.sh` again for the new `lib/` files.
+2. In `/etc/sinitphone/config.php` set the `ami` user (see Phase 6 for creating it now instead of later).
+3. Let the web server write the generated SIP files (they aren't included by `sip.conf` before the cutover):
+   ```bash
+   touch /etc/asterisk/sip_sinitphone_{users,trunks,register}.conf
+   chgrp www-data /etc/asterisk/sip_sinitphone_{users,trunks,register}.conf
+   chmod 664 /etc/asterisk/sip_sinitphone_{users,trunks,register}.conf
+   ```
+4. Test against the migrated data before anything is switched: log in at
+   `https://synitlabs.de/webAPI/admin/` as `root` (MagnusBilling's admin password), and
+   `curl -s -d action=login -d username=<customer> -d password=<pw> https://synitlabs.de/webAPI/api.php`.
+   Changes made now are overwritten by the final migration run.
+5. Optional hardening: restrict `/webAPI/admin/` to known IPs or add HTTP basic auth in Apache.
+
+API rules: every action needs `username` + `password` in the POST body (never the URL), failed logins are
+limited per username+IP and per IP (`login_max_attempts`, `login_window_seconds`), plain HTTP is refused
+(`require_https`), `manual_refill` only creates a *pending* top-up that an admin confirms under *Top-ups*.
