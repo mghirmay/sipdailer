@@ -58,9 +58,7 @@ public class LoginActivity extends AppCompatActivity {
 
     private void updateApiUrl() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        String domain = prefs.getString("domainPref", "synitlabs.de");
-        String apiPath = prefs.getString("apiPathPref", "/webAPI/magnusbillingApi.php");
-        apiClient.setBaseUrl("https://" + domain + apiPath);
+        apiClient.setBaseUrl(ApiConfig.apiUrl(prefs));
     }
 
     private void showServerSettingsDialog() {
@@ -71,7 +69,7 @@ public class LoginActivity extends AppCompatActivity {
         EditText etPath = dialogView.findViewById(R.id.edit_api_path);
         
         etDomain.setText(prefs.getString("domainPref", "synitlabs.de"));
-        etPath.setText(prefs.getString("apiPathPref", "/webAPI/magnusbillingApi.php"));
+        etPath.setText(ApiConfig.apiPath(prefs));
 
         new AlertDialog.Builder(this)
                 .setTitle("Server Settings")

@@ -47,8 +47,8 @@
         <EditTextPreference
             android:key="apiPathPref"
             android:title="API Path"
-            android:summary="Path to the Magnus API helper (e.g., /webAPI/magnusbillingApi.php)"
-            android:defaultValue="/webAPI/magnusbillingApi.php" />
+            android:summary="Path to the sinitPHONE account API (default /webAPI/api.php)"
+            android:defaultValue="/webAPI/api.php" />
 
         <EditTextPreference
             android:key="portPref"

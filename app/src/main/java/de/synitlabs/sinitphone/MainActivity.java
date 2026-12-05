@@ -230,8 +230,7 @@ public class MainActivity extends AppCompatActivity {
             password = prefs.getString("passPref", "");
         }
         if (username.isEmpty() || password.isEmpty()) return;
-        magnusApiClient.setBaseUrl("https://" + prefs.getString("domainPref", "synitlabs.de")
-                + prefs.getString("apiPathPref", "/webAPI/magnusbillingApi.php"));
+        magnusApiClient.setBaseUrl(ApiConfig.apiUrl(prefs));
 
         magnusApiClient.getUserInfo(username, password, new MagnusApiClient.ApiCallback<JSONObject>() {
             @Override

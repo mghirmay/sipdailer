@@ -16,7 +16,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 public class MagnusApiClient {
-    private String baseUrl = "https://synitlabs.de/webAPI/magnusbillingApi.php";
+    private String baseUrl = "https://" + ApiConfig.DEFAULT_DOMAIN + ApiConfig.DEFAULT_API_PATH;
     private final OkHttpClient client = new OkHttpClient();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 

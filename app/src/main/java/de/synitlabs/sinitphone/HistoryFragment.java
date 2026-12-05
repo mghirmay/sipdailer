@@ -58,9 +58,7 @@ public class HistoryFragment extends Fragment {
         if (!isAdded()) return;
         
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
-        String domain = prefs.getString("domainPref", "synitlabs.de");
-        String apiPath = prefs.getString("apiPathPref", "/webAPI/magnusbillingApi.php");
-        apiClient.setBaseUrl("https://" + domain + apiPath);
+        apiClient.setBaseUrl(ApiConfig.apiUrl(prefs));
 
         String username = prefs.getString("loginUsernamePref", "");
         String password = prefs.getString("loginPasswordPref", "");
