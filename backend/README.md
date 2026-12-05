@@ -1,0 +1,95 @@
+# sinitPHONE backend (MagnusBilling replacement)
+
+Server-side code that replaces MagnusBilling on synitlabs.de: own database, Asterisk AGI billing, and the
+tools for migrating and cutting over. The plan and the reasons behind it are in
+`../../Documentation/magnusbilling-replacement-plan.md`.
+
+PHP 7.4 compatible (Debian 11), no Composer dependencies.
+
+| Path | What |
+|---|---|
+| `sql/schema.sql` | `sinitphone` database |
+| `lib/` | shared code: `Billing.php` (rates/cost, pure), `CallRouter.php` (route + bill), `Agi.php`, `Passwords.php`, `bootstrap.php` (config + PDO) |
+| `agi/sinitphone.php` | the AGI script → `/var/lib/asterisk/agi-bin/` |
+| `asterisk/extensions_sinitphone.conf` | dialplan, context `[sinitphone]` |
+| `migrate/migrate-from-mbilling.php` | idempotent `mbilling` → `sinitphone` copy |
+| `tools/` | `install.sh`, `backup-magnusbilling.sh`, `inspect-mbilling.sh`, `compare-charges.php` |
+| `config.sample.php` | → `/etc/sinitphone/config.php` (outside the web root) |
+| `tests/` | `php tests/run.php` |
+
+## Tests
+
+```bash
+php tests/run.php                       # unit tests (billing, passwords, AGI protocol)
+# database tests need a throwaway MySQL/MariaDB; they create and DROP sp_test_sinitphone / sp_test_mbilling
+SINITPHONE_TEST_DSN='mysql:host=127.0.0.1;port=3306' SINITPHONE_TEST_USER=root SINITPHONE_TEST_PASS=… php tests/run.php
+```
+
+`tests/fixtures/mbilling-fixture.sql` imitates MagnusBilling 7's tables with made-up customers. It was
+written without access to the live schema — compare it with the output of `tools/inspect-mbilling.sh`
+before the first real migration.
+
+## Runbook
+
+All commands run on the server as root unless noted.
+
+### Phase 0 — API fix and backups
+
+1. Deploy the fixed `webAPI/magnusbillingApi.php` (from this repo) to `/var/www/html/webAPI/`, and add to
+   its `config.php`: `define('REFILL_REQUEST_LOG', '/var/lib/sinitphone/refill-requests.log');`
+   (`install -d -m 770 -o root -g www-data /var/lib/sinitphone`). Check:
+   `curl -s 'https://synitlabs.de/webAPI/magnusbillingApi.php?action=user_info&username=x'` → `Credentials required`.
+2. Release the Android app update (it now sends the password with `balance`/`call`/`user_info`).
+   Installed old versions keep working for login/calls; only their balance and history refresh fail.
+3. Delete the public test scripts: `/var/www/html/sinitphone/test_api.php`, `webAPI/test_cdr.php`,
+   `webAPI/test_modules.php`.
+4. `bash tools/backup-magnusbilling.sh` and copy the archive off the server.
+
+### Phase 1 — database and migration
+
+```bash
+scp -r backend root@synitlabs.de:/root/sinitphone-backend        # from your machine
+cd /root/sinitphone-backend && bash tools/install.sh
+mysql -e "CREATE DATABASE sinitphone CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -e "CREATE USER 'sinitphone'@'localhost' IDENTIFIED BY '<pw>'; GRANT SELECT,INSERT,UPDATE,DELETE ON sinitphone.* TO 'sinitphone'@'localhost'"
+mysql sinitphone < /opt/sinitphone/sql/schema.sql
+vi /etc/sinitphone/config.php                                    # db + mbilling_db credentials
+bash /opt/sinitphone/tools/inspect-mbilling.sh                   # compare with the fixture / migration
+php /opt/sinitphone/migrate/migrate-from-mbilling.php --dry-run
+php /opt/sinitphone/migrate/migrate-from-mbilling.php
+```
+
+The report must show the same credit total for both databases.
+
+### Phase 2/3 — AGI and side-by-side test with one account
+
+1. **Check MagnusBilling's real dial string** before trusting ours: make a call through MagnusBilling while
+   watching `asterisk -rvvv` (or `grep 'Dial(' /var/log/asterisk/full | tail`). Ours is
+   `SIP/<trunks.name>/<trunks.dial_prefix><number>`, e.g. `SIP/voicetrading.com/00000491701234567`.
+   If it differs, fix `trunks.name` / `trunks.dial_prefix` in the database.
+2. Dialplan: `cp /opt/sinitphone/asterisk/extensions_sinitphone.conf /etc/asterisk/`, add
+   `#include extensions_sinitphone.conf` to `/etc/asterisk/extensions.conf`, `asterisk -rx "dialplan reload"`,
+   check with `asterisk -rx "dialplan show sinitphone"`.
+3. Switch **only `mghirmay`**: in the MagnusBilling UI (SIP Users → mghirmay) set *Context* to `sinitphone`
+   and save — MagnusBilling regenerates `sip_magnus_user.conf` with it, so it is not overwritten later.
+   (A second peer definition with the same name in our own file would clash with MagnusBilling's.)
+   Check: `asterisk -rx "sip show peer mghirmay" | grep -i context`.
+   Run the migration again so mghirmay's balance in `sinitphone` is current.
+4. Test calls (watch `asterisk -rvvv`; every call should log `sinitphone route …` and `sinitphone bill …`):
+
+   | Case | Expected |
+   |---|---|
+   | German mobile, hang up yourself | `calls` row, `ANSWER`, cost = seconds × 0.10/60 |
+   | Eritrea mobile, other side hangs up | same at 0.21/min |
+   | Busy number / unreachable number | row with `BUSY` / `CHANUNAVAIL` / `NOANSWER`, cost 0 |
+   | Out of credit mid-call: set `credit` to e.g. 0.10 in `sinitphone.users`, call Eritrea | cut off after ~28 s, warning tone 60 s before only if the limit is longer |
+   | No rate (e.g. a UK number) | announcement, no answer, row `NO_RATE`, cost 0 |
+   | Credit too low for 10 s | announcement, row `NO_CREDIT` |
+
+5. `php /opt/sinitphone/tools/compare-charges.php --user=mghirmay` must report that all charges match.
+6. Undo the test at any time: set mghirmay's context back to `billing` in MagnusBilling.
+   (Test calls only change mghirmay's balance in `sinitphone`; the next migration run overwrites it from
+   `mbilling`.)
+
+Billing failures never drop a call silently: they go to `/var/log/asterisk/sinitphone-billing-errors.log`
+with everything needed to bill by hand.
