@@ -52,9 +52,20 @@ public class MagnusApiClient {
         executePostRequest(baseUrl, body, callback::onSuccess, callback::onError);
     }
 
-    public void getBalance(String username, ApiCallback<String> callback) {
-        String url = baseUrl + "?action=balance&username=" + username;
-        executeRequest(url, json -> {
+    // All account actions need the portal password (the server rejects requests without it). They are
+    // sent as POST form fields so the credentials don't end up in URLs / server access logs.
+    private JSONObject authBody(String action, String username, String password) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("action", action);
+            body.put("username", username);
+            body.put("password", password);
+        } catch (Exception ignored) {}
+        return body;
+    }
+
+    public void getBalance(String username, String password, ApiCallback<String> callback) {
+        executePostRequest(baseUrl, authBody("balance", username, password), json -> {
             if (json.has("balance")) {
                 callback.onSuccess(json.getString("balance"));
             } else if (json.has("data") && json.getJSONObject("data").has("credit")) {
@@ -65,9 +76,8 @@ public class MagnusApiClient {
         }, callback::onError);
     }
 
-    public void getCallHistory(String username, ApiCallback<JSONArray> callback) {
-        String url = baseUrl + "?action=call&username=" + username;
-        executeRequest(url, json -> {
+    public void getCallHistory(String username, String password, ApiCallback<JSONArray> callback) {
+        executePostRequest(baseUrl, authBody("call", username, password), json -> {
             if (json.has("data")) {
                 callback.onSuccess(json.getJSONArray("data"));
             } else {
@@ -76,9 +86,8 @@ public class MagnusApiClient {
         }, callback::onError);
     }
 
-    public void getUserInfo(String username, ApiCallback<JSONObject> callback) {
-        String url = baseUrl + "?action=user_info&username=" + username;
-        executeRequest(url, json -> {
+    public void getUserInfo(String username, String password, ApiCallback<JSONObject> callback) {
+        executePostRequest(baseUrl, authBody("user_info", username, password), json -> {
             if (json.has("data")) {
                 callback.onSuccess(json.getJSONObject("data"));
             } else {
@@ -98,25 +107,6 @@ public class MagnusApiClient {
         Request request = new Request.Builder()
                 .url(url)
                 .post(formBuilder.build())
-                .build();
-
-        client.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                mainHandler.post(() -> errorHandler.onError(e.getMessage()));
-            }
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                handleResponse(response, processor, errorHandler);
-            }
-        });
-    }
-
-    private void executeRequest(String url, JsonProcessor processor, ErrorHandler errorHandler) {
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("Accept", "application/json")
                 .build();
 
         client.newCall(request).enqueue(new Callback() {

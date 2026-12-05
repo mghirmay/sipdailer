@@ -277,6 +277,7 @@ document.getElementById('refillForm').onsubmit = function(e) {
     const formData = new FormData();
     formData.append('action', 'manual_refill');
     formData.append('username', currentUser);
+    formData.append('password', currentPass);
     formData.append('amount', amount);
     fetch('magnusbillingApi.php', { method: 'POST', body: formData })
     .then(r => r.json())

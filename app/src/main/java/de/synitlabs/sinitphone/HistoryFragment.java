@@ -63,17 +63,19 @@ public class HistoryFragment extends Fragment {
         apiClient.setBaseUrl("https://" + domain + apiPath);
 
         String username = prefs.getString("loginUsernamePref", "");
+        String password = prefs.getString("loginPasswordPref", "");
         if (username.isEmpty()) {
             username = prefs.getString("namePref", "");
+            password = prefs.getString("passPref", "");
         }
-        
-        if (username.isEmpty()) {
+
+        if (username.isEmpty() || password.isEmpty()) {
             swipeRefreshLayout.setRefreshing(false);
             return;
         }
 
         progressBar.setVisibility(View.VISIBLE);
-        apiClient.getCallHistory(username, new MagnusApiClient.ApiCallback<JSONArray>() {
+        apiClient.getCallHistory(username, password, new MagnusApiClient.ApiCallback<JSONArray>() {
             @Override
             public void onSuccess(JSONArray result) {
                 if (!isAdded()) return;

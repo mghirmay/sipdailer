@@ -29,9 +29,15 @@ function sendResponse($status, $payload = []) {
     exit;
 }
 
-$action = $_REQUEST['action'] ?? 'balance';
-$username = $_REQUEST['username'] ?? '';
+function requestString($key, $default = '') {
+    $v = $_REQUEST[$key] ?? $default;
+    return is_string($v) ? trim($v) : $default;
+}
+
+$action = requestString('action', 'balance');
+$username = requestString('username');
 $password = $_REQUEST['password'] ?? '';
+if (!is_string($password)) $password = '';
 
 try {
     $magnus = new MagnusBilling(MAGNUS_API_KEY, MAGNUS_API_SECRET);
@@ -142,80 +148,34 @@ try {
         return null;
     }
 
+    /**
+     * Every action needs a valid username + password. Returns the user/SIP data or ends the request.
+     * (Before 2026-12 only `login` checked the password; `user_info` leaked the SIP secret to anyone
+     * who knew a customer's phone number.)
+     */
+    function requireAuth($magnus, $username, $password) {
+        if ($username === '' || $password === '') {
+            sendResponse('error', ['message' => 'Credentials required']);
+        }
+        $fullData = getFullUserData($magnus, $username);
+        if ($fullData) {
+            $stored = (string)($fullData['user']['password'] ?? '');
+            if ($stored !== '' && (hash_equals($stored, $password) || hash_equals(strtolower($stored), md5($password)))) {
+                return $fullData;
+            }
+        }
+        sendResponse('error', ['message' => 'Invalid credentials']);
+    }
+
     switch ($action) {
         case 'login':
-            if (empty($username) || empty($password)) sendResponse('error', ['message' => 'Credentials required']);
-            
-            $fullData = getFullUserData($magnus, $username);
-            if ($fullData) {
-                $user = $fullData['user'];
-                $sipDetails = $fullData['sip'];
-                
-                $isMatch = ($user['password'] === $password || $user['password'] === md5($password));
-                
-                if ($isMatch) {
-                    // Fetch Call History
-                    $calls = [];
-                    try {
-                        $magnus->clearFilter();
-                        $magnus->setFilter('id_user', $user['id'], 'eq');
-                        $callRes = $magnus->read('call');
-                        $calls = $callRes['rows'] ?? [];
-                        usort($calls, function($a, $b) {
-                            return strtotime($b['starttime'] ?? 0) - strtotime($a['starttime'] ?? 0);
-                        });
-                        $calls = array_slice($calls, 0, 10);
-                    } catch (Exception $e) {}
+            $fullData = requireAuth($magnus, $username, $password);
+            $user = $fullData['user'];
+            $sipDetails = $fullData['sip'];
 
-                    sendResponse('success', [
-                        'data' => [
-                            'firstname' => $user['firstname'] ?? 'User',
-                            'lastname' => $user['lastname'] ?? '',
-                            'email' => $user['email'] ?? '',
-                            'credit' => $user['credit'] ?? '0.00',
-                            'accountcode' => $sipDetails['accountcode'],
-                            'sip-username' => $sipDetails['name'],
-                            'sip-password' => $sipDetails['secret'],
-                            'auth-name' => $sipDetails['name'],
-                            'useragent' => $sipDetails['useragent'],
-                            'latency' => $sipDetails['lastms'],
-                            'sip-status' => $sipDetails['isRegistered'] ? 'Registered' : 'Offline',
-                            'callerid' => $sipDetails['callerid']
-                        ],
-                        'calls' => $calls
-                    ]);
-                }
-            }
-            sendResponse('error', ['message' => 'Invalid credentials']);
-            break;
-
-        case 'user_info':
-            $fullData = getFullUserData($magnus, $username);
-            if ($fullData) {
-                $user = $fullData['user'];
-                $sipDetails = $fullData['sip'];
-                
-                sendResponse('success', [
-                    'data' => [
-                        'firstname' => $user['firstname'],
-                        'lastname' => $user['lastname'],
-                        'email' => $user['email'],
-                        'credit' => $user['credit'],
-                        'accountcode' => $sipDetails['accountcode'],
-                        'sip-username' => $sipDetails['name'],
-                        'sip-password' => $sipDetails['secret'],
-                        'callerid' => $sipDetails['callerid'],
-                        'sip-status' => $sipDetails['isRegistered'] ? 'Registered' : 'Offline'
-                    ]
-                ]);
-            }
-            sendResponse('error', ['message' => 'User not found']);
-            break;
-
-        case 'call': // Specific for Android history refresh
-            $fullData = getFullUserData($magnus, $username);
-            if ($fullData) {
-                $user = $fullData['user'];
+            // Fetch Call History
+            $calls = [];
+            try {
                 $magnus->clearFilter();
                 $magnus->setFilter('id_user', $user['id'], 'eq');
                 $callRes = $magnus->read('call');
@@ -223,36 +183,97 @@ try {
                 usort($calls, function($a, $b) {
                     return strtotime($b['starttime'] ?? 0) - strtotime($a['starttime'] ?? 0);
                 });
-                sendResponse('success', ['data' => array_slice($calls, 0, 20)]);
-            }
-            sendResponse('error', ['message' => 'User not found']);
+                $calls = array_slice($calls, 0, 10);
+            } catch (Exception $e) {}
+
+            sendResponse('success', [
+                'data' => [
+                    'firstname' => $user['firstname'] ?? 'User',
+                    'lastname' => $user['lastname'] ?? '',
+                    'email' => $user['email'] ?? '',
+                    'credit' => $user['credit'] ?? '0.00',
+                    'accountcode' => $sipDetails['accountcode'],
+                    'sip-username' => $sipDetails['name'],
+                    'sip-password' => $sipDetails['secret'],
+                    'auth-name' => $sipDetails['name'],
+                    'useragent' => $sipDetails['useragent'],
+                    'latency' => $sipDetails['lastms'],
+                    'sip-status' => $sipDetails['isRegistered'] ? 'Registered' : 'Offline',
+                    'callerid' => $sipDetails['callerid']
+                ],
+                'calls' => $calls
+            ]);
+            break;
+
+        case 'user_info':
+            $fullData = requireAuth($magnus, $username, $password);
+            $user = $fullData['user'];
+            $sipDetails = $fullData['sip'];
+            sendResponse('success', [
+                'data' => [
+                    'firstname' => $user['firstname'],
+                    'lastname' => $user['lastname'],
+                    'email' => $user['email'],
+                    'credit' => $user['credit'],
+                    'accountcode' => $sipDetails['accountcode'],
+                    'sip-username' => $sipDetails['name'],
+                    'sip-password' => $sipDetails['secret'],
+                    'callerid' => $sipDetails['callerid'],
+                    'sip-status' => $sipDetails['isRegistered'] ? 'Registered' : 'Offline'
+                ]
+            ]);
+            break;
+
+        case 'call': // Specific for Android history refresh
+            $fullData = requireAuth($magnus, $username, $password);
+            $magnus->clearFilter();
+            $magnus->setFilter('id_user', $fullData['user']['id'], 'eq');
+            $callRes = $magnus->read('call');
+            $calls = $callRes['rows'] ?? [];
+            usort($calls, function($a, $b) {
+                return strtotime($b['starttime'] ?? 0) - strtotime($a['starttime'] ?? 0);
+            });
+            sendResponse('success', ['data' => array_slice($calls, 0, 20)]);
             break;
 
         case 'balance':
-            $magnus->setFilter('username', $username, 'eq');
-            $result = $magnus->read('user');
-            if (isset($result['rows'][0])) {
-                sendResponse('success', ['balance' => $result['rows'][0]['credit']]);
-            }
-            sendResponse('error', ['message' => 'User not found']);
+            $fullData = requireAuth($magnus, $username, $password);
+            sendResponse('success', ['balance' => $fullData['user']['credit']]);
             break;
 
         case 'manual_refill':
-            $amount = $_REQUEST['amount'] ?? 0;
-            if ($amount < 25) sendResponse('error', ['message' => 'Minimum refill is 25 Euro']);
-            $magnus->setFilter('username', $username, 'eq');
-            $userRes = $magnus->read('user');
-            if (isset($userRes['rows'][0])) {
-                $magnus->create('refill', [
-                    'id_user' => $userRes['rows'][0]['id'],
-                    'credit' => $amount,
-                    'description' => "PAYPAL PENDING",
-                    'payment_method' => 'PayPal QR'
-                ]);
-                sendResponse('success', ['message' => 'Notification sent.']);
+            // Only records a *pending* request. Creating a MagnusBilling refill here would add credit
+            // immediately, before anyone has checked that the PayPal payment arrived.
+            $fullData = requireAuth($magnus, $username, $password);
+            $amount = filter_var($_REQUEST['amount'] ?? '', FILTER_VALIDATE_FLOAT);
+            if ($amount === false || $amount < 25 || $amount > 500) {
+                sendResponse('error', ['message' => 'Minimum refill is 25 Euro']);
             }
-            sendResponse('error', ['message' => 'User not found']);
+            $entry = [
+                'time' => date('c'),
+                'user_id' => $fullData['user']['id'],
+                'username' => $fullData['user']['username'],
+                'amount' => round($amount, 2),
+                'method' => 'PayPal QR',
+                'status' => 'pending',
+                'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
+            ];
+            $logFile = defined('REFILL_REQUEST_LOG') ? REFILL_REQUEST_LOG : '/var/lib/sinitphone/refill-requests.log';
+            $saved = @file_put_contents($logFile, json_encode($entry) . "\n", FILE_APPEND | LOCK_EX) !== false;
+            if (defined('ADMIN_EMAIL') && ADMIN_EMAIL) {
+                @mail(ADMIN_EMAIL, 'sinitPHONE refill request: ' . $entry['username'],
+                    "Pending refill request (check PayPal, then add the credit manually):\n\n" . print_r($entry, true));
+                $saved = true;
+            }
+            if (!$saved) {
+                error_log('sinitphone refill request could not be stored: ' . json_encode($entry));
+                sendResponse('error', ['message' => 'Could not store the request, please contact support.']);
+            }
+            sendResponse('success', ['message' => 'Notification sent.']);
             break;
+
+        default:
+            sendResponse('error', ['message' => 'Unknown action']);
     }
 } catch (Exception $e) {
     sendResponse('error', ['message' => $e->getMessage()]);

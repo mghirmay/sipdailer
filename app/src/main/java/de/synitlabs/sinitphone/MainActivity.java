@@ -224,10 +224,16 @@ public class MainActivity extends AppCompatActivity {
     private void fetchRemoteStatus() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         String username = prefs.getString("loginUsernamePref", "");
-        if (username.isEmpty()) username = prefs.getString("namePref", "");
-        if (username.isEmpty()) return;
+        String password = prefs.getString("loginPasswordPref", "");
+        if (username.isEmpty()) {
+            username = prefs.getString("namePref", "");
+            password = prefs.getString("passPref", "");
+        }
+        if (username.isEmpty() || password.isEmpty()) return;
+        magnusApiClient.setBaseUrl("https://" + prefs.getString("domainPref", "synitlabs.de")
+                + prefs.getString("apiPathPref", "/webAPI/magnusbillingApi.php"));
 
-        magnusApiClient.getUserInfo(username, new MagnusApiClient.ApiCallback<JSONObject>() {
+        magnusApiClient.getUserInfo(username, password, new MagnusApiClient.ApiCallback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject data) {
                 runOnUiThread(() -> {
