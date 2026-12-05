@@ -26,7 +26,7 @@ function test_migration_copies_everything()
     assert_eq(3, count($sip), 'orphan SIP account skipped');
     assert_eq('sipsecret1', $sip[0]['secret']);
     assert_eq('4917000001', $sip[0]['username']);
-    assert_eq('g711,g729', $sip[1]['codecs']);
+    assert_eq('g729', $sip[1]['codecs'], 'g711 is not a chan_sip codec');
     assert_eq('gsm,alaw,ulaw', $sip[2]['codecs'], '"all" replaced by default');
     assert_eq('0', (string)$sip[2]['active'], 'inactive user → inactive SIP');
 

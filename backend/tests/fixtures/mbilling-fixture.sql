@@ -33,11 +33,11 @@ INSERT INTO pkg_sip (id, id_user, name, accountcode, secret, callerid, allow) VA
 CREATE TABLE pkg_trunk (
   id INT PRIMARY KEY AUTO_INCREMENT, id_provider INT, trunkcode VARCHAR(50), trunkprefix VARCHAR(20),
   providertech VARCHAR(20) DEFAULT 'sip', providerip VARCHAR(80), removeprefix VARCHAR(20), user VARCHAR(80),
-  secret VARCHAR(80), host VARCHAR(80), register TINYINT DEFAULT 0, allow VARCHAR(100), status TINYINT DEFAULT 1
+  secret VARCHAR(80), host VARCHAR(80), fromuser VARCHAR(80), fromdomain VARCHAR(80), register TINYINT DEFAULT 0, allow VARCHAR(100), status TINYINT DEFAULT 1
 );
-INSERT INTO pkg_trunk (id, trunkcode, trunkprefix, providerip, user, secret, host, register, allow, status) VALUES
- (1, 'voicetrading.com', '00000', 'voicetrading.com', 'vtuser', 'vtsecret', 'sip.voicetrading.com', 1, 'g729,alaw,ulaw,gsm', 1),
- (2, 'bridgevoice1',     '',      '204.15.169.91',    '',       '',         '204.15.169.91',        0, 'ulaw', 1);
+INSERT INTO pkg_trunk (id, trunkcode, trunkprefix, providerip, user, secret, host, fromuser, fromdomain, register, allow, status) VALUES
+ (1, 'voicetrading.com', '00000', 'voicetrading.com', 'vtuser', 'vtsecret', 'sip.voicetrading.com', 'sinitphone', 'voicetrading.com', 1, 'g729,alaw,ulaw,gsm', 1),
+ (2, 'bridgevoice1',     '',      '204.15.169.91',    '',       '',         '204.15.169.91',        '', '', 0, 'ulaw', 1);
 
 CREATE TABLE pkg_prefix (id INT PRIMARY KEY AUTO_INCREMENT, prefix VARCHAR(20), destination VARCHAR(100));
 INSERT INTO pkg_prefix VALUES (1, '2917', 'Eritrea Mobile 1'), (2, '2918805', 'Eritrea Mobile 2'),

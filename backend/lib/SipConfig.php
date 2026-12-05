@@ -86,8 +86,10 @@ class SinitSipConfig
             $out .= '[' . $t['name'] . "]\n"
                 . "type=peer\n"
                 . 'host=' . self::value($t['host'], 'host') . "\n"
-                . ($t['username'] !== '' ? 'defaultuser=' . self::value($t['username'], 'username') . "\n"
-                    . 'fromuser=' . self::value($t['username'], 'username') . "\n" : '')
+                . ($t['username'] !== '' ? 'defaultuser=' . self::value($t['username'], 'username') . "\n" : '')
+                . (($t['fromuser'] !== '' || $t['username'] !== '')
+                    ? 'fromuser=' . self::value($t['fromuser'] !== '' ? $t['fromuser'] : $t['username'], 'fromuser') . "\n" : '')
+                . ($t['fromdomain'] !== '' ? 'fromdomain=' . self::value($t['fromdomain'], 'fromdomain') . "\n" : '')
                 . ($t['secret'] !== '' ? 'secret=' . self::value($t['secret'], 'secret') . "\n" : '')
                 . "insecure=port,invite\n"
                 . "context=sinitphone-from-trunk\n"

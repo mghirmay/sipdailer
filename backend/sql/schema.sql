@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS trunks (
     host        VARCHAR(120) NOT NULL,
     username    VARCHAR(80)  NOT NULL DEFAULT '',
     secret      VARCHAR(80)  NOT NULL DEFAULT '',
+    fromuser    VARCHAR(80)  NOT NULL DEFAULT '',      -- chan_sip fromuser (defaults to username)
+    fromdomain  VARCHAR(120) NOT NULL DEFAULT '',
     register    TINYINT(1)   NOT NULL DEFAULT 0,
     dial_prefix VARCHAR(20)  NOT NULL DEFAULT '',      -- prepended to the international number, e.g. 00000
     codecs      VARCHAR(100) NOT NULL DEFAULT 'alaw,ulaw,gsm,g729',

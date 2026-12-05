@@ -240,7 +240,9 @@ class MbillingMigration
             '`id` AS id',
             $this->sel($t, 'name', ['trunkcode']),
             $this->sel($t, 'host', ['host', 'providerip']),
-            $this->sel($t, 'username', ['user', 'username', 'fromuser'], ''),
+            $this->sel($t, 'username', ['user', 'username'], ''),
+            $this->sel($t, 'fromuser', ['fromuser'], ''),
+            $this->sel($t, 'fromdomain', ['fromdomain'], ''),
             $this->sel($t, 'secret', ['secret'], ''),
             $this->sel($t, 'register', ['register'], '0'),
             $this->sel($t, 'prefix', ['trunkprefix'], ''),
@@ -253,12 +255,13 @@ class MbillingMigration
         if (!$tr) {
             throw new RuntimeException("pkg_trunk id {$this->opts['trunk_id']} not found");
         }
-        $this->dst->prepare('INSERT INTO trunks (mbilling_id, name, host, username, secret, register, dial_prefix, codecs, active)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        $this->dst->prepare('INSERT INTO trunks (mbilling_id, name, host, username, secret, fromuser, fromdomain, register, dial_prefix, codecs, active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE name = VALUES(name), host = VALUES(host), username = VALUES(username),
-              secret = VALUES(secret), register = VALUES(register), dial_prefix = VALUES(dial_prefix),
+              secret = VALUES(secret), fromuser = VALUES(fromuser), fromdomain = VALUES(fromdomain), register = VALUES(register), dial_prefix = VALUES(dial_prefix),
               codecs = VALUES(codecs), active = VALUES(active)')
             ->execute([(int)$tr['id'], $tr['name'], $tr['host'], (string)$tr['username'], (string)$tr['secret'],
+                (string)$tr['fromuser'], (string)$tr['fromdomain'],
                 ((int)$tr['register'] === 1) ? 1 : 0, (string)$tr['prefix'], SinitCodecs::clean($tr['allow']),
                 ((int)$tr['status'] === 1) ? 1 : 0]);
         $find = $this->dst->prepare('SELECT id FROM trunks WHERE mbilling_id = ?');

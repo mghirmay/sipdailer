@@ -185,6 +185,7 @@ function test_sip_config_generation()
     $trunks = $g->trunksConf();
     assert_true(strpos($trunks, "[voicetrading.com]\ntype=peer\nhost=sip.voicetrading.com\n") !== false, $trunks);
     assert_true(strpos($trunks, "insecure=port,invite\n") !== false);
+    assert_true(strpos($trunks, "defaultuser=vtuser\nfromuser=sinitphone\nfromdomain=voicetrading.com\n") !== false, $trunks);
     assert_eq(1, substr_count($g->registerConf(), 'register =>'));
     assert_true(strpos($g->registerConf(), "register => vtuser:vtsecret@sip.voicetrading.com/vtuser\n") !== false);
 
