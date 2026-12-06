@@ -54,6 +54,8 @@ class SinitAdmin
             'email' => $email,
             'active' => empty($in['active']) ? 0 : 1,
             'is_admin' => empty($in['is_admin']) ? 0 : 1,
+            // Phone number confirmed (by call, or by the admin): only then is it shown as caller ID.
+            'phone_verified' => empty($in['phone_verified']) ? 0 : 1,
         ];
         if ($id === $this->adminId && (!$fields['active'] || !$fields['is_admin'])) {
             throw new InvalidArgumentException('You cannot deactivate or demote yourself');
@@ -71,12 +73,12 @@ class SinitAdmin
             throw new InvalidArgumentException('Username already exists');
         }
         if ($id === 0) {
-            $this->db->prepare('INSERT INTO users (username, firstname, lastname, email, active, is_admin, password_hash, password_source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, \'local\')')
+            $this->db->prepare('INSERT INTO users (username, firstname, lastname, email, active, is_admin, phone_verified, password_hash, password_source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'local\')')
                 ->execute(array_merge(array_values($fields), [SinitPasswords::hash($password)]));
             return (int)$this->db->lastInsertId();
         }
-        $this->db->prepare('UPDATE users SET username = ?, firstname = ?, lastname = ?, email = ?, active = ?, is_admin = ? WHERE id = ?')
+        $this->db->prepare('UPDATE users SET username = ?, firstname = ?, lastname = ?, email = ?, active = ?, is_admin = ?, phone_verified = ? WHERE id = ?')
             ->execute(array_merge(array_values($fields), [$id]));
         if ($password !== '') {
             $this->db->prepare('UPDATE users SET password_hash = ?, password_source = \'local\' WHERE id = ?')

@@ -491,3 +491,89 @@ function test_verify_trunk_lands_in_verify_context()
     $other = (new SinitSipConfig($db, 'sinitphone', ''))->trunksConf();
     assert_true(strpos($other, 'sinitphone-verify') === false, 'off without verify trunk');
 }
+
+function settings_form(array $over = [])
+{
+    return $over + [
+        'allow_registration' => '1', 'hide_unverified_caller_id' => '1', 'verify__number' => '',
+        'verify__max_attempts' => '5', 'verify__ttl_seconds' => '600', 'login_max_attempts' => '8',
+        'portal_session_seconds' => '43200', 'max_concurrent_calls' => '1', 'max_call_seconds' => '7200',
+        'min_refill' => '25', 'max_refill' => '500', 'support_email' => 'synitlab@gmail.com',
+    ];
+}
+
+function test_admin_settings_override_config_file()
+{
+    $db = migrated_db();
+    $file = ['db' => ['dsn' => 'secret'], 'allow_registration' => true, 'hide_unverified_caller_id' => true,
+        'verify' => ['number' => '', 'trunk' => 'sipgate', 'max_attempts' => 5, 'ttl_seconds' => 600],
+        'login_max_attempts' => 8, 'portal_session_seconds' => 43200, 'max_concurrent_calls' => 1,
+        'max_call_seconds' => 7200, 'min_refill' => 25, 'max_refill' => 500, 'support_email' => 'synitlab@gmail.com'];
+    assert_eq($file, SinitSettings::apply($file, $db), 'nothing stored: file applies');
+
+    // Same values as the file: nothing stored.
+    assert_eq([], SinitSettings::save($db, settings_form(), $file, $file));
+    assert_eq([], SinitSettings::stored($db));
+
+    // Change two settings, one nested.
+    $changed = SinitSettings::save($db, settings_form(['hide_unverified_caller_id' => null, 'verify__number' => '+49 711 1234567']), $file, $file);
+    assert_eq(['hide_unverified_caller_id', 'verify.number'], $changed);
+    assert_eq(['hide_unverified_caller_id' => false, 'verify.number' => '+49 711 1234567'], SinitSettings::stored($db));
+    $cfg = SinitSettings::apply($file, $db);
+    assert_eq(false, $cfg['hide_unverified_caller_id']);
+    assert_eq('+49 711 1234567', $cfg['verify']['number']);
+    assert_eq('sipgate', $cfg['verify']['trunk'], 'other nested keys kept');
+    assert_eq(['dsn' => 'secret'], $cfg['db']);
+
+    // The override really changes call routing and the portal.
+    $db->exec("UPDATE users SET phone_verified = 0 WHERE username = '4917000001'");
+    assert_eq('0', (new SinitCallRouter($db, $cfg))->route('4917000001', '00491701234567')['SP_HIDE_CID']);
+    assert_eq('1', (new SinitCallRouter($db, $file))->route('4917000001', '00491701234567')['SP_HIDE_CID']);
+    assert_eq(true, (new SinitPortal($db, $cfg))->verifyMethods()['call']);
+
+    // Back to the file value: the override is deleted.
+    SinitSettings::save($db, settings_form(['verify__number' => '+49 711 1234567']), $file, $cfg);
+    assert_eq(['verify.number' => '+49 711 1234567'], SinitSettings::stored($db));
+    SinitSettings::reset($db);
+    assert_eq([], SinitSettings::stored($db));
+
+    // Validation: all or nothing; unknown keys (e.g. db) can't be set.
+    foreach ([['max_concurrent_calls' => '0'], ['max_call_seconds' => 'abc'], ['verify__number' => '0711; drop'],
+              ['support_email' => 'nope'], ['min_refill' => '600']] as $bad) {
+        try {
+            SinitSettings::save($db, settings_form($bad), $file, $file);
+            throw new Exception('accepted ' . json_encode($bad));
+        } catch (InvalidArgumentException $e) {
+        }
+    }
+    SinitSettings::save($db, settings_form(['db' => 'evil', 'login_max_attempts' => '9']), $file, $file);
+    assert_eq(['login_max_attempts' => 9], SinitSettings::stored($db));
+    try { SinitSettings::validate('db', 'x'); throw new Exception('db settable'); } catch (InvalidArgumentException $e) {}
+    // A stored row for an unknown name is ignored.
+    $db->exec("INSERT INTO meta (k, v) VALUES ('setting.db', '\"evil\"')");
+    assert_eq(['dsn' => 'secret'], SinitSettings::apply($file, $db)['db']);
+}
+
+function test_admin_sets_phone_verified()
+{
+    $db = migrated_db();
+    $admin = (int)$db->query("SELECT id FROM users WHERE username = 'root'")->fetchColumn();
+    $a = new SinitAdmin($db, $admin);
+    $uid = (int)$db->query("SELECT id FROM users WHERE username = '4917000001'")->fetchColumn();
+    $a->saveUser(['id' => $uid, 'username' => '4917000001', 'active' => '1']);
+    assert_eq('0', (string)$db->query("SELECT phone_verified FROM users WHERE id = $uid")->fetchColumn());
+    $a->saveUser(['id' => $uid, 'username' => '4917000001', 'active' => '1', 'phone_verified' => '1']);
+    assert_eq('1', (string)$db->query("SELECT phone_verified FROM users WHERE id = $uid")->fetchColumn());
+}
+
+function test_admin_settings_missing_file_keys_use_builtin_defaults()
+{
+    $db = migrated_db();
+    $file = ['db' => []]; // a config file that sets none of the settings
+    assert_eq(true, SinitSettings::effective($file, 'hide_unverified_caller_id'));
+    assert_eq(5, SinitSettings::effective($file, 'verify.max_attempts'));
+    // Saving the defaults unchanged stores nothing and changes nothing.
+    $form = settings_form(['allow_registration' => null]);
+    assert_eq([], SinitSettings::save($db, $form, $file, $file));
+    assert_eq([], SinitSettings::stored($db));
+}

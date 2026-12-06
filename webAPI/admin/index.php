@@ -142,6 +142,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'sip_regenerate':
                 redirect($back, regenerate_sip($db, $cfg));
                 break;
+            case 'settings_save':
+                $changed = SinitSettings::save($db, $_POST, sinitphone_file_config(), $cfg);
+                redirect('tab=settings', $changed ? 'Settings saved: ' . implode(', ', $changed) . '.' : 'No changes.');
+                break;
+            case 'settings_reset':
+                SinitSettings::reset($db);
+                redirect('tab=settings', 'All settings reset to the config file.');
+                break;
         }
         redirect($back, 'Unknown action', true);
     } catch (InvalidArgumentException $e) {
@@ -188,7 +196,7 @@ $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'users';
     <ul class="navbar-nav me-auto">
       <?php
       $pending = (int)$db->query("SELECT COUNT(*) FROM refills WHERE status = 'pending'")->fetchColumn();
-      foreach (['users' => 'Customers', 'refills' => 'Top-ups' . ($pending ? " ($pending)" : ''), 'rates' => 'Rates', 'calls' => 'Calls'] as $t => $label): ?>
+      foreach (['users' => 'Customers', 'refills' => 'Top-ups' . ($pending ? " ($pending)" : ''), 'rates' => 'Rates', 'calls' => 'Calls', 'settings' => 'Settings'] as $t => $label): ?>
         <li class="nav-item"><a class="nav-link <?= ($tab === $t || ($tab === 'user' && $t === 'users')) ? 'active fw-semibold' : '' ?>" href="?tab=<?= $t ?>"><?= h($label) ?></a></li>
       <?php endforeach; ?>
     </ul>
@@ -223,7 +231,8 @@ $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'users';
       <tr class="<?= $u['active'] ? '' : 'text-secondary' ?>">
         <td><a href="?tab=user&id=<?= (int)$u['id'] ?>"><?= h($u['username']) ?></a>
           <?= $u['is_admin'] ? '<span class="badge bg-dark">admin</span>' : '' ?>
-          <?= $u['active'] ? '' : '<span class="badge bg-secondary">inactive</span>' ?></td>
+          <?= $u['active'] ? '' : '<span class="badge bg-secondary">inactive</span>' ?>
+          <?= $u['phone_verified'] ? '' : '<span class="badge bg-warning text-dark" title="Phone number not confirmed">unconfirmed number</span>' ?></td>
         <td><?= h(trim($u['firstname'] . ' ' . $u['lastname'])) ?></td>
         <td><?= h($u['sip_names']) ?></td>
         <td class="num"><?= h(number_format((float)$u['credit'], 2)) ?></td>
@@ -236,7 +245,7 @@ $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'users';
 
 <?php elseif ($tab === 'user'):
     $id = (int)($_GET['id'] ?? 0);
-    $u = ['id' => 0, 'username' => '', 'firstname' => '', 'lastname' => '', 'email' => '', 'active' => 1, 'is_admin' => 0, 'credit' => '0'];
+    $u = ['id' => 0, 'username' => '', 'firstname' => '', 'lastname' => '', 'email' => '', 'active' => 1, 'is_admin' => 0, 'phone_verified' => 1, 'credit' => '0'];
     if ($id) {
         $st = $db->prepare('SELECT * FROM users WHERE id = ?');
         $st->execute([$id]);
@@ -268,8 +277,14 @@ $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'users';
             <input name="password" type="password" class="form-control" autocomplete="new-password" minlength="8"></div>
           <div class="col-12">
             <label class="form-check-label me-3"><input type="checkbox" class="form-check-input" name="active" value="1" <?= $u['active'] ? 'checked' : '' ?>> active</label>
-            <label class="form-check-label"><input type="checkbox" class="form-check-input" name="is_admin" value="1" <?= $u['is_admin'] ? 'checked' : '' ?>> admin</label>
+            <label class="form-check-label me-3"><input type="checkbox" class="form-check-input" name="is_admin" value="1" <?= $u['is_admin'] ? 'checked' : '' ?>> admin</label>
+            <label class="form-check-label" title="Only confirmed numbers are shown as caller ID (if 'Hide caller ID of unconfirmed numbers' is on)"><input type="checkbox" class="form-check-input" name="phone_verified" value="1" <?= $u['phone_verified'] ? 'checked' : '' ?>> phone number confirmed</label>
           </div>
+          <?php if (!$u['phone_verified']): ?>
+          <div class="col-12"><div class="form-text text-warning-emphasis">The customer entered this number but it was not confirmed.
+            <?= !empty($cfg['hide_unverified_caller_id']) ? 'Calls go out with the caller ID hidden.' : 'Its caller ID is shown anyway (setting off).' ?>
+            Tick "phone number confirmed" once you are sure the number belongs to the customer.</div></div>
+          <?php endif; ?>
         </div>
         <button class="btn btn-primary mt-3">Save</button>
       </form>
@@ -376,6 +391,48 @@ $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'users';
       </tr>
     <?php endforeach; ?>
   </table></div>
+
+<?php elseif ($tab === 'settings'):
+    $fileCfg = sinitphone_file_config();
+    $stored = SinitSettings::stored($db); ?>
+  <h4 class="mb-3">Settings</h4>
+  <p class="text-secondary small">Changes apply immediately to the app, the portal and new calls. Values you change here override
+    <code>/etc/sinitphone/config.php</code>; a value equal to the config file is not stored, so the file applies again.</p>
+  <form method="post" class="card card-body mb-3"><?= csrf_field() ?>
+    <input type="hidden" name="action" value="settings_save"><input type="hidden" name="back" value="tab=settings">
+    <?php foreach (SinitSettings::definitions() as $name => $d):
+        $key = str_replace('.', '__', $name);
+        $val = SinitSettings::effective($cfg, $name);
+        $def = SinitSettings::effective($fileCfg, $name);
+        $defText = is_bool($def) ? ($def ? 'on' : 'off') : (($def === null || $def === '') ? 'empty' : (string)$def); ?>
+      <div class="row g-2 align-items-center py-2 border-bottom">
+        <div class="col-md-5">
+          <label class="fw-semibold" for="s_<?= h($key) ?>"><?= h($d[1]) ?></label>
+          <?= array_key_exists($name, $stored) ? '<span class="badge bg-info text-dark ms-1">changed</span>' : '' ?>
+          <div class="form-text"><?= h($d[2]) ?> Default (config file): <?= h($defText) ?>.</div>
+        </div>
+        <div class="col-md-4">
+          <?php if ($d[0] === 'bool'): ?>
+            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="s_<?= h($key) ?>"
+              name="<?= h($key) ?>" value="1" <?= $val ? 'checked' : '' ?>></div>
+          <?php elseif ($d[0] === 'int'): ?>
+            <input class="form-control" type="number" id="s_<?= h($key) ?>" name="<?= h($key) ?>" value="<?= h($val) ?>"
+              min="<?= (int)$d[3] ?>" max="<?= (int)$d[4] ?>" required>
+          <?php else: ?>
+            <input class="form-control" type="<?= $d[0] === 'email' ? 'email' : 'text' ?>" id="s_<?= h($key) ?>" name="<?= h($key) ?>"
+              value="<?= h($val) ?>" <?= $d[0] === 'email' ? 'required' : '' ?>>
+          <?php endif; ?>
+        </div>
+      </div>
+    <?php endforeach; ?>
+    <div class="mt-3"><button class="btn btn-primary">Save settings</button></div>
+  </form>
+  <?php if ($stored): ?>
+  <form method="post" onsubmit="return confirm('Reset all settings to the config file?')"><?= csrf_field() ?>
+    <input type="hidden" name="back" value="tab=settings">
+    <button name="action" value="settings_reset" class="btn btn-outline-danger btn-sm">Reset all to config file</button>
+  </form>
+  <?php endif; ?>
 
 <?php elseif ($tab === 'calls'):
     $userId = (int)($_GET['user_id'] ?? 0);

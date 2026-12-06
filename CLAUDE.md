@@ -102,7 +102,9 @@ PHP 7.4 backend on the `sinitphone` MySQL database (replacing MagnusBilling; see
   verification number (`[sinitphone-verify]` + `AGI(sinitphone.php,verify)`), sign-in codes and the welcome
   mail go out via PHP `mail()` → msmtp/Gmail. See `backend/README.md` "Passwordless sign-in".
 - `webAPI/magnusbillingApi.php` — alias of `api.php` for older installed apps.
-- `webAPI/admin/index.php` — admin UI (customers, SIP accounts, top-ups, rates, calls).
+- `webAPI/admin/index.php` — admin UI (customers incl. "phone number confirmed", SIP accounts, top-ups, rates, calls,
+  settings). The Settings tab (`backend/lib/Settings.php`) stores whitelisted overrides in `meta` (`setting.<name>`);
+  `sinitphone_config()` applies them on top of the config file (`sinitphone_file_config()` = file only).
 - `webAPI/login.php` — standalone Bootstrap-based web portal (separate from the Android login flow).
 - `backend/config.sample.php` — copy to `/etc/sinitphone/config.php` outside the web root (contains DB and AMI credentials).
 
