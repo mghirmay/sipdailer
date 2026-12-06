@@ -32,7 +32,7 @@ $is_email = strpos($paypal_id, '@') !== false;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SinitPower - User Portal</title>
+    <title>SynitLabs - User Portal</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
     <style>
@@ -58,7 +58,7 @@ $is_email = strpos($paypal_id, '@') !== false;
     <div class="row justify-content-center">
         <div id="mainCol" class="col-md-6 col-lg-5 transition-all">
             <div class="text-center mb-4">
-                <h2 class="text-primary fw-bold">SinitPower</h2>
+                <h2 class="text-primary fw-bold">SynitLabs</h2>
                 <p class="text-secondary small">Secure SIP & Billing Dashboard</p>
             </div>
 
