@@ -10,6 +10,7 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
 
@@ -22,7 +23,7 @@ public class SipSettings extends AppCompatActivity {
         ActionBar actionBar = getSupportActionBar();
         if (actionBar != null) {
             actionBar.setDisplayHomeAsUpEnabled(true);
-            actionBar.setTitle("SIP Settings");
+            actionBar.setTitle("Settings");
         }
 
         getSupportFragmentManager()
@@ -41,6 +42,8 @@ public class SipSettings extends AppCompatActivity {
     }
 
     public static class SipPreferenceFragment extends PreferenceFragmentCompat {
+        private boolean advancedVisible = false;
+
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.preferences, rootKey);
@@ -48,9 +51,8 @@ public class SipSettings extends AppCompatActivity {
             Preference reconnectPref = findPreference("reconnectPref");
             if (reconnectPref != null) {
                 reconnectPref.setOnPreferenceClickListener(preference -> {
-                    MainActivity activity = (MainActivity) getActivity();
-                    if (activity != null) {
-                        activity.forceRegister();
+                    if (getActivity() instanceof MainActivity) {
+                        ((MainActivity) getActivity()).forceRegister();
                     }
                     return true;
                 });
@@ -70,6 +72,66 @@ public class SipSettings extends AppCompatActivity {
                     showLogoutConfirmation();
                     return true;
                 });
+            }
+
+            PreferenceCategory advancedCategory = findPreference("advancedCategory");
+            if (advancedCategory != null) {
+                advancedCategory.setVisible(false);
+            }
+
+            Preference advancedToggle = findPreference("advancedTogglePref");
+            if (advancedToggle != null && advancedCategory != null) {
+                advancedToggle.setOnPreferenceClickListener(preference -> {
+                    advancedVisible = !advancedVisible;
+                    advancedCategory.setVisible(advancedVisible);
+                    advancedToggle.setSummary(advancedVisible
+                            ? "Tap to hide server & SIP options"
+                            : "Server, SIP and network options (for support)");
+                    return true;
+                });
+            }
+
+            updateAccountState();
+        }
+
+        @Override
+        public void onResume() {
+            super.onResume();
+            updateAccountState();
+        }
+
+        private void updateAccountState() {
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+            String user = prefs.getString("loginUsernamePref", "").trim();
+            if (user.isEmpty()) {
+                user = prefs.getString("namePref", "").trim();
+            }
+            boolean signedIn = !user.isEmpty();
+
+            Preference statusPref = findPreference("accountStatusPref");
+            if (statusPref != null) {
+                statusPref.setTitle(signedIn ? "Signed in as " + user : "Not signed in");
+                statusPref.setSummary(signedIn
+                        ? "Active sinitPHONE account"
+                        : "Sign in or register with your phone number");
+            }
+
+            Preference loginPref = findPreference("loginPref");
+            if (loginPref != null) {
+                loginPref.setTitle(signedIn ? "Switch Account" : "Login / Register");
+                loginPref.setSummary(signedIn
+                        ? "Sign in with another account or register"
+                        : "Sign in or create a new account");
+            }
+
+            Preference reconnectPref = findPreference("reconnectPref");
+            if (reconnectPref != null) {
+                reconnectPref.setVisible(signedIn);
+            }
+
+            Preference logoutPref = findPreference("logoutPref");
+            if (logoutPref != null) {
+                logoutPref.setVisible(signedIn);
             }
         }
 

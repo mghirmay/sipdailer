@@ -49,7 +49,7 @@
 
         <activity
             android:name=".SipSettings"
-            android:label="SIP Settings"
+            android:label="Settings"
             android:theme="@style/Theme.SinitPhone"
             android:parentActivityName=".MainActivity"
             android:exported="false">

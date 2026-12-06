@@ -1,22 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory android:title="MagnusBilling Login">
-        <EditTextPreference
-            android:key="loginUsernamePref"
-            android:title="Login Username"
-            android:summary="Used for API &amp; Balance check"
-            android:defaultValue="" />
-            
-        <EditTextPreference
-            android:key="loginPasswordPref"
-            android:title="Login Password"
-            android:summary="Password for the user portal"
-            android:defaultValue=""
-            android:inputType="textPassword" />
+    <PreferenceCategory android:title="Account">
+        <Preference
+            android:key="accountStatusPref"
+            android:title="Account"
+            android:summary="Not signed in"
+            android:selectable="false" />
+
+        <Preference
+            android:key="loginPref"
+            android:title="Login / Register"
+            android:summary="Sign in or create a new account" />
+
+        <Preference
+            android:key="reconnectPref"
+            android:title="Reconnect"
+            android:summary="Refresh your calling connection" />
+
+        <Preference
+            android:key="logoutPref"
+            android:title="Logout"
+            android:summary="Sign out of this account" />
     </PreferenceCategory>
 
-    <PreferenceCategory android:title="SIP Account (Auto-filled on Login)">
+    <PreferenceCategory android:title="Dialing">
+        <EditTextPreference
+            android:key="countryCodePref"
+            android:title="Country Code"
+            android:summary="Used for national numbers starting with 0 (default 49 for Germany)"
+            android:defaultValue="49"
+            android:inputType="number" />
+    </PreferenceCategory>
+
+    <Preference
+        android:key="advancedTogglePref"
+        android:title="Advanced Settings"
+        android:summary="Server, SIP and network options (for support)" />
+
+    <PreferenceCategory
+        android:key="advancedCategory"
+        android:title="Advanced (SIP &amp; Server)"
+        app:isPreferenceVisible="false">
+
+        <SwitchPreferenceCompat
+            android:key="enabledPref"
+            android:title="Enable Calling Account"
+            android:summary="Connect or disconnect from the phone server"
+            android:defaultValue="true" />
+
+        <EditTextPreference
+            android:key="loginUsernamePref"
+            android:title="Portal Username"
+            android:summary="Phone number or username for account &amp; balance"
+            android:defaultValue="" />
+
+        <EditTextPreference
+            android:key="loginPasswordPref"
+            android:title="Portal Password"
+            android:summary="Password for the customer portal"
+            android:defaultValue=""
+            android:inputType="textPassword" />
+
         <EditTextPreference
             android:key="namePref"
             android:title="SIP Username"
@@ -30,24 +76,16 @@
             android:defaultValue=""
             android:inputType="textPassword" />
 
-        <SwitchPreferenceCompat
-            android:key="enabledPref"
-            android:title="Enable Account"
-            android:summary="Connect or disconnect from SIP server"
-            android:defaultValue="true" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="Server Configuration">
         <EditTextPreference
             android:key="domainPref"
             android:title="Server Domain"
-            android:summary="SIP &amp; API domain (e.g., synitlabs.de)"
+            android:summary="SIP &amp; API domain (default: synitlabs.de)"
             android:defaultValue="synitlabs.de" />
 
         <EditTextPreference
             android:key="apiPathPref"
             android:title="API Path"
-            android:summary="Path to the sinitPHONE account API (default /webAPI/api.php)"
+            android:summary="Account API path (default: /webAPI/api.php)"
             android:defaultValue="/webAPI/api.php" />
 
         <EditTextPreference
@@ -56,17 +94,15 @@
             android:summary="Default is 5060"
             android:defaultValue="5060"
             android:inputType="number" />
-            
+
         <ListPreference
             android:key="transportPref"
             android:title="Transport"
-            android:summary="UDP is standard for MagnusBilling"
+            android:summary="UDP is standard for sinitPHONE"
             android:entries="@array/transport_entries"
             android:entryValues="@array/transport_values"
             android:defaultValue="UDP" />
-    </PreferenceCategory>
 
-    <PreferenceCategory android:title="STUN Setting">
         <SwitchPreferenceCompat
             android:key="stunEnabledPref"
             android:title="Enable STUN"
@@ -79,32 +115,6 @@
             android:summary="e.g., stun.l.google.com:19302"
             android:defaultValue="stun.l.google.com:19302"
             android:dependency="stunEnabledPref" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="Dialing">
-        <EditTextPreference
-            android:key="countryCodePref"
-            android:title="Country Code"
-            android:summary="Used to expand national numbers (e.g. 49 for Germany)"
-            android:defaultValue="49"
-            android:inputType="number" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="Actions">
-        <Preference
-            android:key="loginPref"
-            android:title="Login / Register"
-            android:summary="Sign in or create a new account" />
-
-        <Preference
-            android:key="reconnectPref"
-            android:title="Force Reconnect"
-            android:summary="Manually trigger SIP registration" />
-
-        <Preference
-            android:key="logoutPref"
-            android:title="Logout"
-            android:summary="Clear credentials and switch user" />
     </PreferenceCategory>
 
 </PreferenceScreen>
