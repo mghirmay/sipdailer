@@ -126,7 +126,8 @@ here now — delete the old copies on the server: `rm -r /var/www/html/sinitphon
 
 API rules: every action needs `username` + `password` in the POST body (never the URL), failed logins are
 limited per username+IP and per IP (`login_max_attempts`, `login_window_seconds`), plain HTTP is refused
-(`require_https`), `manual_refill` only creates a *pending* top-up that an admin confirms under *Top-ups*.
+(`require_https`), `manual_refill` only creates a *pending* top-up that an admin confirms under *Top-ups*,
+and `action=register` is gated behind `allow_registration` (off by default, €0 start credit, IP rate limit).
 
 ### Phase 5 — cutover (~30 min at a quiet time)
 
@@ -161,9 +162,8 @@ Nothing here is automated on purpose; each step is easy to check by hand.
    `magnussolution`) from `manager.conf` and reload again. Check the admin page's "Rewrite SIP config" still reloads.
 2. **Cron**: remove the 16 `php /var/www/html/mbilling/cron.php …` lines from `crontab -e` (the Phase-0 backup has
    a copy in `root-crontab.txt`).
-3. **Voicemail** (open question): either keep it with a static `voicemail.conf` (boxes from
-   `mbilling.pkg_voicemail_users`) and change `VoiceMailMain` in `extensions_sinitphone.conf` accordingly, or
-   remove the `*111` extension. Then turn off realtime: remove the `voicemail` line from `extconfig.conf` and
+3. **Voicemail** (decided 2026-12-06: dropped, 11 boxes never used): `*111` is already removed from
+   `extensions_sinitphone.conf`. Turn off realtime: remove the `voicemail` line from `extconfig.conf` and
    `noload => res_config_mysql.so` in `modules.conf`, `asterisk -rx "core restart when convenient"`.
 4. Remove `extensions_magnus.conf` / `sip_magnus*.conf` / `iax_magnus*.conf` includes and files (keep copies).
 5. **Web**: `mv /var/www/html/mbilling /root/mbilling-webroot-archive`; delete `/var/www/html/indexMBilling.php`

@@ -6,25 +6,36 @@
  */
 class SinitPortal
 {
+    private const REGISTER_ATTEMPT_USER = '__register__';
+
     /** @var PDO */ private $db;
     private $cfg;
 
     public function __construct(PDO $db, array $config)
     {
         $this->db = $db;
-        $this->cfg = $config + ['login_max_attempts' => 8, 'login_window_seconds' => 900, 'min_refill' => 25, 'max_refill' => 500];
+        $this->cfg = $config + [
+            'login_max_attempts' => 8,
+            'login_window_seconds' => 900,
+            'register_max_attempts' => 5,
+            'register_window_seconds' => 3600,
+            'allow_registration' => false,
+            'min_refill' => 25,
+            'max_refill' => 500,
+        ];
     }
 
     /** True if this username/IP has used up its failed attempts. */
     public function isLockedOut($username, $ip)
     {
         $window = (int)$this->cfg['login_window_seconds'];
-        $this->db->prepare('DELETE FROM login_attempts WHERE created_at < NOW() - INTERVAL ? SECOND')->execute([$window]);
+        $this->db->prepare('DELETE FROM login_attempts WHERE username <> ? AND created_at < NOW() - INTERVAL ? SECOND')
+            ->execute([self::REGISTER_ATTEMPT_USER, $window]);
         $st = $this->db->prepare('SELECT
               SUM(username = ? AND ip = ?) AS user_ip,
               SUM(ip = ?) AS ip_total
-            FROM login_attempts WHERE created_at >= NOW() - INTERVAL ? SECOND');
-        $st->execute([(string)$username, (string)$ip, (string)$ip, $window]);
+            FROM login_attempts WHERE username <> ? AND created_at >= NOW() - INTERVAL ? SECOND');
+        $st->execute([(string)$username, (string)$ip, (string)$ip, self::REGISTER_ATTEMPT_USER, $window]);
         $r = $st->fetch();
         $max = (int)$this->cfg['login_max_attempts'];
         // Per IP over all usernames a few times more, so one address can't walk through the phone numbers.
@@ -137,6 +148,83 @@ class SinitPortal
         $this->db->prepare('INSERT INTO refills (user_id, amount, note, method, status) VALUES (?, ?, ?, ?, \'pending\')')
             ->execute([(int)$userId, SinitBilling::fromUnits(SinitBilling::toUnits($amount)), 'Requested by customer', substr((string)$method, 0, 40)]);
         return (int)$this->db->lastInsertId();
+    }
+
+    /**
+     * Self-registration from the app (behind allow_registration). Starts with EUR 0 credit and is
+     * rate-limited per IP. Creates both the customer row and an active SIP account with the same secret
+     * (LoginActivity reuses the portal password for SIP registration).
+     */
+    public function register(array $in, $ip)
+    {
+        if (empty($this->cfg['allow_registration'])) {
+            throw new InvalidArgumentException('Registration is not available. Please contact support.');
+        }
+        $window = (int)$this->cfg['register_window_seconds'];
+        $this->db->prepare('DELETE FROM login_attempts WHERE username = ? AND created_at < NOW() - INTERVAL ? SECOND')
+            ->execute([self::REGISTER_ATTEMPT_USER, $window]);
+        $st = $this->db->prepare('SELECT COUNT(*) FROM login_attempts WHERE username = ? AND ip = ? AND created_at >= NOW() - INTERVAL ? SECOND');
+        $st->execute([self::REGISTER_ATTEMPT_USER, (string)$ip, $window]);
+        if ((int)$st->fetchColumn() >= (int)$this->cfg['register_max_attempts']) {
+            throw new SinitTooManyAttempts('Too many registration attempts, try again later');
+        }
+        $this->db->prepare('INSERT INTO login_attempts (username, ip) VALUES (?, ?)')
+            ->execute([self::REGISTER_ATTEMPT_USER, (string)$ip]);
+
+        $username = trim((string)($in['username'] ?? ''));
+        if ($username === '' || strlen($username) > 64 || !SinitSipConfig::validPeerName($username)) {
+            throw new InvalidArgumentException('Username may only contain letters, digits and _ . @ + -');
+        }
+        $password = (string)($in['password'] ?? '');
+        if (strlen($password) < 8 || strlen($password) > 80 || preg_match('/[\s;\[\]:@\/]/', $password)) {
+            throw new InvalidArgumentException('Password: 8-80 characters, no spaces or ; [ ] : @ /');
+        }
+        $clean = static function ($v, $max, $what) {
+            $v = trim((string)$v);
+            if (strlen($v) > $max || preg_match('/[\x00-\x1f]/', $v)) {
+                throw new InvalidArgumentException("Invalid $what");
+            }
+            return $v;
+        };
+        $firstname = $clean($in['firstname'] ?? '', 100, 'first name');
+        $lastname = $clean($in['lastname'] ?? '', 100, 'last name');
+        $email = $clean($in['email'] ?? '', 190, 'e-mail');
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException('Invalid e-mail');
+        }
+        $callerid = trim($firstname . ' ' . $lastname);
+        if ($callerid === '') {
+            $callerid = $username;
+        }
+        SinitSipConfig::value($callerid, 'caller ID');
+
+        $this->db->beginTransaction();
+        try {
+            $dupeUser = $this->db->prepare('SELECT id FROM users WHERE username = ? OR (? <> \'\' AND email = ?)');
+            $dupeUser->execute([$username, $email, $email]);
+            if ($dupeUser->fetchColumn()) {
+                throw new InvalidArgumentException('Username or e-mail already exists');
+            }
+            $dupeSip = $this->db->prepare('SELECT id FROM sip_accounts WHERE name = ?');
+            $dupeSip->execute([$username]);
+            if ($dupeSip->fetchColumn()) {
+                throw new InvalidArgumentException('Username already exists');
+            }
+            $this->db->prepare('INSERT INTO users (username, firstname, lastname, email, credit, active, is_admin, password_hash, password_source)
+                VALUES (?, ?, ?, ?, 0, 1, 0, ?, \'local\')')
+                ->execute([$username, $firstname, $lastname, $email, SinitPasswords::hash($password)]);
+            $userId = (int)$this->db->lastInsertId();
+            $this->db->prepare('INSERT INTO sip_accounts (user_id, name, secret, callerid, codecs, active)
+                VALUES (?, ?, ?, ?, \'gsm,alaw,ulaw\', 1)')
+                ->execute([$userId, $username, $password, $callerid]);
+            $this->db->commit();
+        } catch (Exception $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        $row = $this->db->prepare('SELECT * FROM users WHERE id = ?');
+        $row->execute([$userId]);
+        return $row->fetch();
     }
 }
 

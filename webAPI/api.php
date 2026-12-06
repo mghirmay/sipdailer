@@ -30,7 +30,21 @@ try {
     }
     $action = trim(api_param('action')) ?: 'balance';
     if ($action === 'register') {
-        api_respond('error', ['message' => 'Registration is not available. Please contact support.']);
+        if (!sinitphone_config('allow_registration')) {
+            api_respond('error', ['message' => 'Registration is not available. Please contact support.']);
+        }
+        $db = sinitphone_db();
+        $cfg = sinitphone_config();
+        $portal = new SinitPortal($db, $cfg);
+        try {
+            $user = $portal->register($_POST, $_SERVER['REMOTE_ADDR'] ?? '');
+        } catch (SinitTooManyAttempts $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        } catch (InvalidArgumentException $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        }
+        sinitphone_reload_sip($db, $cfg);
+        api_respond('success', ['data' => $portal->userData($user)]);
     }
     if (!in_array($action, ['login', 'user_info', 'call', 'balance', 'manual_refill'], true)) {
         api_respond('error', ['message' => 'Unknown action']);

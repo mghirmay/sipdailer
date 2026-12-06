@@ -26,3 +26,25 @@ function sinitphone_is_https()
     $proxy = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
     return $proxy && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
 }
+
+/** Rewrites the chan_sip config files and reloads Asterisk when anything changed. */
+function sinitphone_reload_sip(PDO $db, array $cfg)
+{
+    try {
+        $gen = new SinitSipConfig($db, $cfg['asterisk']['user_context'] ?? 'sinitphone');
+        $written = $gen->write($cfg['asterisk']);
+    } catch (Exception $e) {
+        error_log('sinitphone SIP config: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'Could NOT write the SIP config: ' . $e->getMessage()];
+    }
+    if (!$written) {
+        return ['ok' => true, 'message' => 'SIP config unchanged.'];
+    }
+    try {
+        (new SinitAmi($cfg['ami']))->command('sip reload');
+        return ['ok' => true, 'message' => 'SIP config written and reloaded.'];
+    } catch (Exception $e) {
+        error_log('sinitphone SIP reload: ' . $e->getMessage());
+        return ['ok' => false, 'message' => 'SIP config written, but "sip reload" failed: ' . $e->getMessage() . ' — run it by hand.'];
+    }
+}

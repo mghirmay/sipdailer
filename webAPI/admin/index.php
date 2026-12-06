@@ -60,22 +60,7 @@ $cfg = sinitphone_config();
 /** Rewrites the SIP config files and reloads chan_sip. Returns a status message. */
 function regenerate_sip(PDO $db, array $cfg)
 {
-    try {
-        $gen = new SinitSipConfig($db, $cfg['asterisk']['user_context'] ?? 'sinitphone');
-        $written = $gen->write($cfg['asterisk']);
-    } catch (Exception $e) {
-        error_log('sinitphone admin: SIP config: ' . $e->getMessage());
-        return 'Could NOT write the SIP config: ' . $e->getMessage();
-    }
-    if (!$written) {
-        return 'SIP config unchanged.';
-    }
-    try {
-        (new SinitAmi($cfg['ami']))->command('sip reload');
-        return 'SIP config written and reloaded.';
-    } catch (Exception $e) {
-        return 'SIP config written, but "sip reload" failed: ' . $e->getMessage() . ' — run it by hand.';
-    }
+    return sinitphone_reload_sip($db, $cfg)['message'];
 }
 
 // ------------------------------------------------------------------ login / logout

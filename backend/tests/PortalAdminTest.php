@@ -207,3 +207,54 @@ function test_sip_config_generation()
     $db->exec("UPDATE sip_accounts SET secret = 'a\nb' WHERE name = '4917000001'");
     try { $g->usersConf(); throw new Exception('newline accepted'); } catch (InvalidArgumentException $e) {}
 }
+
+function test_portal_registration_respects_switch_and_rate_limit()
+{
+    $db = migrated_db();
+    // Disabled by default.
+    $off = new SinitPortal($db, []);
+    try {
+        $off->register(['username' => '4917099901', 'password' => 'validpass1'], '5.5.5.5');
+        throw new Exception('accepted when disabled');
+    } catch (InvalidArgumentException $e) {
+    }
+
+    $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 2, 'register_window_seconds' => 3600]);
+    $u = $p->register([
+        'username' => '4917099901',
+        'password' => 'validpass1',
+        'firstname' => 'Max',
+        'lastname' => 'Mustermann',
+        'email' => 'max@example.org',
+    ], '5.5.5.5');
+    assert_eq('4917099901', $u['username']);
+    assert_eq('0.0000', $u['credit']);
+    assert_eq(0, (int)$u['is_admin']);
+    $sip = $p->sipAccount($u['id']);
+    assert_eq('4917099901', $sip['name']);
+    assert_eq('validpass1', $sip['secret']);
+    assert_true($p->authenticate('4917099901', 'validpass1', '5.5.5.5') !== null, 'new user can log in');
+
+    // Duplicate username or invalid password fails (and consumes 2nd attempt on 5.5.5.5).
+    try {
+        $p->register(['username' => '4917099901', 'password' => 'validpass1'], '5.5.5.5');
+        throw new Exception('accepted duplicate');
+    } catch (InvalidArgumentException $e) {
+    }
+    // 3rd attempt from same IP is rate-limited.
+    try {
+        $p->register(['username' => '4917099902', 'password' => 'validpass1'], '5.5.5.5');
+        throw new Exception('not rate-limited');
+    } catch (SinitTooManyAttempts $e) {
+    }
+    // Login on same IP is still allowed (separate bucket).
+    assert_true($p->authenticate('4917099901', 'validpass1', '5.5.5.5') !== null);
+    // Weak / SIP-unsafe passwords rejected on another IP.
+    foreach (['short', 'has space1', 'bad;semi1'] as $badPw) {
+        try {
+            $p->register(['username' => '4917099903', 'password' => $badPw], '6.6.6.6');
+            throw new Exception("accepted password $badPw");
+        } catch (InvalidArgumentException $e) {
+        }
+    }
+}

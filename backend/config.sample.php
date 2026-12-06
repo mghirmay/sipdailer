@@ -70,4 +70,8 @@ return [
     // Failed logins per username+IP within login_window_seconds before further attempts are refused.
     'login_max_attempts'   => 8,
     'login_window_seconds' => 900,
+    // Self-registration via action=register (kept off until after cutover; starts with EUR 0 credit).
+    'allow_registration'      => false,
+    'register_max_attempts'   => 5,
+    'register_window_seconds' => 3600,
 ];
