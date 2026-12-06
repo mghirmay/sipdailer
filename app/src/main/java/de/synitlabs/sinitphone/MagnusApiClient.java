@@ -52,6 +52,30 @@ public class MagnusApiClient {
         executePostRequest(baseUrl, body, callback::onSuccess, callback::onError);
     }
 
+    public void requestPasswordReset(String email, ApiCallback<String> callback) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("action", "forgot_password");
+            body.put("email", email);
+        } catch (Exception ignored) {}
+        executePostRequest(baseUrl, body, json -> {
+            callback.onSuccess(json.optString("message", "Reset code sent."));
+        }, callback::onError);
+    }
+
+    public void confirmPasswordReset(String email, String code, String newPassword, ApiCallback<String> callback) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("action", "reset_password");
+            body.put("email", email);
+            body.put("code", code);
+            body.put("password", newPassword);
+        } catch (Exception ignored) {}
+        executePostRequest(baseUrl, body, json -> {
+            callback.onSuccess(json.optString("message", "Password updated."));
+        }, callback::onError);
+    }
+
     // All account actions need the portal password (the server rejects requests without it). They are
     // sent as POST form fields so the credentials don't end up in URLs / server access logs.
     private JSONObject authBody(String action, String username, String password) {

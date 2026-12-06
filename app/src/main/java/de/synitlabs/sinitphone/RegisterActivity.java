@@ -3,7 +3,7 @@ package de.synitlabs.sinitphone;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.view.LayoutInflater;
+import android.util.Patterns;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -12,7 +12,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.preference.PreferenceManager;
 
@@ -20,7 +19,7 @@ import org.json.JSONObject;
 
 public class RegisterActivity extends AppCompatActivity {
 
-    private EditText etUsername, etPassword, etFirstName;
+    private EditText etUsername, etEmail, etPassword, etFirstName;
     private Button btnRegister;
     private ImageButton btnServerSettings;
     private ProgressBar progressBar;
@@ -32,6 +31,7 @@ public class RegisterActivity extends AppCompatActivity {
         setContentView(R.layout.activity_register);
 
         etUsername = findViewById(R.id.reg_username);
+        etEmail = findViewById(R.id.reg_email);
         etPassword = findViewById(R.id.reg_password);
         etFirstName = findViewById(R.id.reg_firstname);
         btnRegister = findViewById(R.id.btn_register);
@@ -42,7 +42,7 @@ public class RegisterActivity extends AppCompatActivity {
         updateApiUrl();
 
         btnRegister.setOnClickListener(v -> attemptRegister());
-        btnServerSettings.setOnClickListener(v -> showServerSettingsDialog());
+        btnServerSettings.setOnClickListener(v -> ApiConfig.showServerSettingsDialog(this, this::updateApiUrl));
         tvLoginLink.setOnClickListener(v -> finish());
     }
 
@@ -51,37 +51,9 @@ public class RegisterActivity extends AppCompatActivity {
         apiClient.setBaseUrl(ApiConfig.apiUrl(prefs));
     }
 
-    private void showServerSettingsDialog() {
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        
-        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null);
-        EditText etDomain = dialogView.findViewById(R.id.edit_domain);
-        EditText etPath = dialogView.findViewById(R.id.edit_api_path);
-        
-        etDomain.setText(prefs.getString("domainPref", "synitlabs.de"));
-        etPath.setText(ApiConfig.apiPath(prefs));
-
-        new AlertDialog.Builder(this)
-                .setTitle("Server Settings")
-                .setView(dialogView)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String domain = etDomain.getText().toString().trim();
-                    String path = etPath.getText().toString().trim();
-                    
-                    SharedPreferences.Editor editor = prefs.edit();
-                    editor.putString("domainPref", domain);
-                    editor.putString("apiPathPref", path);
-                    editor.apply();
-                    
-                    updateApiUrl();
-                    Toast.makeText(this, "Settings updated", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
     private void attemptRegister() {
         String phone = etUsername.getText().toString().trim();
+        String email = etEmail.getText().toString().trim();
         String password = etPassword.getText().toString();
         String name = etFirstName.getText().toString().trim();
 
@@ -89,7 +61,11 @@ public class RegisterActivity extends AppCompatActivity {
             Toast.makeText(this, "Please enter your phone number", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (password.length() < 8 || password.length() > 80 || password.matches(".*[\\s;\\[\\]:@/].*")) {
+        if (email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            Toast.makeText(this, "Please enter a valid email address", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!ApiConfig.isValidPassword(password)) {
             Toast.makeText(this, "Password: 8-80 chars, no spaces or ; [ ] : @ /", Toast.LENGTH_LONG).show();
             return;
         }
@@ -97,7 +73,7 @@ public class RegisterActivity extends AppCompatActivity {
         progressBar.setVisibility(View.VISIBLE);
         btnRegister.setEnabled(false);
 
-        apiClient.register(phone, password, name, "", "", new MagnusApiClient.ApiCallback<JSONObject>() {
+        apiClient.register(phone, password, name, "", email, new MagnusApiClient.ApiCallback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
                 progressBar.setVisibility(View.GONE);
@@ -117,7 +93,9 @@ public class RegisterActivity extends AppCompatActivity {
                 editor.putBoolean("enabledPref", true);
                 editor.apply();
 
-                Toast.makeText(RegisterActivity.this, "Account created: " + sipUser, Toast.LENGTH_SHORT).show();
+                Toast.makeText(RegisterActivity.this,
+                        "Account created: " + sipUser + ". Welcome email sent to " + email,
+                        Toast.LENGTH_LONG).show();
                 Intent intent = new Intent(RegisterActivity.this, MainActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                 startActivity(intent);

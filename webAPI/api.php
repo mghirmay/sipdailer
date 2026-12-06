@@ -46,6 +46,39 @@ try {
         sinitphone_reload_sip($db, $cfg);
         api_respond('success', ['data' => $portal->userData($user)]);
     }
+    if ($action === 'forgot_password') {
+        $db = sinitphone_db();
+        $cfg = sinitphone_config();
+        $portal = new SinitPortal($db, $cfg);
+        $email = is_string($_POST['email'] ?? null) ? $_POST['email'] : '';
+        try {
+            $res = $portal->requestPasswordReset($email, $_SERVER['REMOTE_ADDR'] ?? '');
+        } catch (SinitTooManyAttempts $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        } catch (InvalidArgumentException $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        } catch (RuntimeException $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        }
+        api_respond('success', ['message' => $res['message']]);
+    }
+    if ($action === 'reset_password') {
+        $db = sinitphone_db();
+        $cfg = sinitphone_config();
+        $portal = new SinitPortal($db, $cfg);
+        $email = is_string($_POST['email'] ?? null) ? $_POST['email'] : '';
+        $code = is_string($_POST['code'] ?? null) ? $_POST['code'] : '';
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        try {
+            $portal->resetPassword($email, $code, $password, $_SERVER['REMOTE_ADDR'] ?? '');
+        } catch (SinitTooManyAttempts $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        } catch (InvalidArgumentException $e) {
+            api_respond('error', ['message' => $e->getMessage()]);
+        }
+        sinitphone_reload_sip($db, $cfg);
+        api_respond('success', ['message' => 'Password updated. You can now sign in with your new password.']);
+    }
     if (!in_array($action, ['login', 'user_info', 'call', 'balance', 'manual_refill'], true)) {
         api_respond('error', ['message' => 'Unknown action']);
     }

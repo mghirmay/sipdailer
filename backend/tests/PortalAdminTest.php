@@ -219,7 +219,9 @@ function test_portal_registration_respects_switch_and_rate_limit()
     } catch (InvalidArgumentException $e) {
     }
 
-    $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 2, 'register_window_seconds' => 3600]);
+    $sent = [];
+    $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 2, 'register_window_seconds' => 3600,
+        'mail_fn' => capture_mail($sent)]);
     $u = $p->register([
         'username' => '+49 178 095678123',
         'password' => 'validpass1',
@@ -235,10 +237,17 @@ function test_portal_registration_respects_switch_and_rate_limit()
     assert_eq('validpass1', $sip['secret']);
     assert_true($p->authenticate('49178095678123', 'validpass1', '5.5.5.5') !== null, 'new user can log in');
     assert_true($p->authenticate('0178 095678123', 'validpass1', '5.5.5.5') !== null, 'login with national phone format');
+    assert_eq(1, count($sent), 'one welcome e-mail');
+    assert_eq('max@example.org', $sent[0]['to']);
+    assert_eq('Welcome to sinitPHONE', $sent[0]['subject']);
+    assert_true(strpos($sent[0]['body'], 'Hello Max,') === 0, 'greets by first name');
+    assert_true(strpos($sent[0]['body'], 'https://synitlabs.de/webAPI/login.php') !== false, 'portal link');
+    assert_true(strpos($sent[0]['body'], 'synitlab@gmail.com') !== false, 'support address');
+    assert_true(strpos($sent[0]['headers'], 'Reply-To: synitlab@gmail.com') !== false, 'reply-to support');
 
     // Duplicate phone number in different formatting fails (and consumes 2nd attempt on 5.5.5.5).
     try {
-        $p->register(['username' => '0178095678123', 'password' => 'validpass1'], '5.5.5.5');
+        $p->register(['username' => '0178095678123', 'password' => 'validpass1', 'email' => 'other@example.org'], '5.5.5.5');
         throw new Exception('accepted duplicate');
     } catch (InvalidArgumentException $e) {
     }
@@ -250,17 +259,126 @@ function test_portal_registration_respects_switch_and_rate_limit()
     }
     // Login on same IP is still allowed (separate bucket).
     assert_true($p->authenticate('49178095678123', 'validpass1', '5.5.5.5') !== null);
-    // Invalid phone number or weak / SIP-unsafe passwords rejected on another IP.
+    // Invalid phone number, missing/invalid/duplicate e-mail or weak / SIP-unsafe passwords rejected on another IP.
+    $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 20, 'register_window_seconds' => 3600,
+        'mail_fn' => capture_mail($sent)]);
+    foreach (['', 'not-an-email', "a@b.org\nBcc: x@y.org", 'MAX@example.org'] as $badMail) {
+        try {
+            $p->register(['username' => '4917099904', 'password' => 'validpass1', 'email' => $badMail], '6.6.6.6');
+            throw new Exception("accepted e-mail '$badMail'");
+        } catch (InvalidArgumentException $e) {
+        }
+    }
+    assert_eq(1, count($sent), 'no mail for rejected registrations');
     try {
-        $p->register(['username' => 'not-a-phone', 'password' => 'validpass1'], '6.6.6.6');
+        $p->register(['username' => 'not-a-phone', 'password' => 'validpass1', 'email' => 'np@example.org'], '6.6.6.6');
         throw new Exception('accepted non-phone');
     } catch (InvalidArgumentException $e) {
     }
     foreach (['short', 'has space1', 'bad;semi1'] as $badPw) {
         try {
-            $p->register(['username' => '4917099903', 'password' => $badPw], '6.6.6.6');
+            $p->register(['username' => '4917099903', 'password' => $badPw, 'email' => 'pw@example.org'], '6.6.6.6');
             throw new Exception("accepted password $badPw");
         } catch (InvalidArgumentException $e) {
         }
     }
+}
+
+/** mail_fn that records messages instead of sending them. */
+function capture_mail(array &$sent)
+{
+    return static function ($to, $subject, $body, $headers) use (&$sent) {
+        $sent[] = ['to' => $to, 'subject' => $subject, 'body' => $body, 'headers' => $headers];
+        return true;
+    };
+}
+
+function reset_code_from(array $mail)
+{
+    if (!preg_match('/reset code: (\d{6})/', $mail['body'], $m)) {
+        throw new Exception('no reset code in mail');
+    }
+    return $m[1];
+}
+
+function test_portal_password_reset_by_email()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = new SinitPortal($db, ['allow_registration' => true, 'mail_fn' => capture_mail($sent)]);
+    $p->register(['username' => '4917099911', 'password' => 'oldpass11', 'firstname' => 'Lea', 'email' => 'lea@example.org'], '7.7.7.1');
+    $sent = [];
+
+    // Unknown e-mail: same generic answer, nothing sent, support address mentioned.
+    $r = $p->requestPasswordReset('nobody@example.org', '7.7.7.2');
+    assert_eq(false, $r['sent']);
+    assert_true(strpos($r['message'], 'synitlab@gmail.com') !== false, 'generic message names support');
+    assert_eq(0, count($sent));
+
+    // Known e-mail (case-insensitive): code mailed to the stored address.
+    $r = $p->requestPasswordReset('LEA@example.org', '7.7.7.2');
+    assert_eq(true, $r['sent']);
+    assert_eq(1, count($sent));
+    assert_eq('lea@example.org', $sent[0]['to']);
+    assert_eq('sinitPHONE Password Reset', $sent[0]['subject']);
+    $code = reset_code_from($sent[0]);
+    $stored = $db->query('SELECT code_hash FROM password_resets')->fetchColumn();
+    assert_true($stored !== $code && strpos($stored, $code) === false, 'code stored hashed');
+
+    // Wrong code is rejected, right code changes portal + SIP password and is single-use.
+    $wrong = $code === '000000' ? '111111' : '000000';
+    try { $p->resetPassword('lea@example.org', $wrong, 'newpass11', '7.7.7.2'); throw new Exception('wrong code accepted'); }
+    catch (InvalidArgumentException $e) {}
+    try { $p->resetPassword('lea@example.org', $code, 'bad pass', '7.7.7.2'); throw new Exception('bad password accepted'); }
+    catch (InvalidArgumentException $e) {}
+    assert_eq('4917099911', $p->resetPassword('lea@example.org', $code, 'newpass11', '7.7.7.2'));
+    assert_eq(null, $p->authenticate('4917099911', 'oldpass11', '7.7.7.3'), 'old password gone');
+    assert_true($p->authenticate('lea@example.org', 'newpass11', '7.7.7.3') !== null, 'new password works');
+    assert_eq('newpass11', $p->sipAccount($p->authenticate('4917099911', 'newpass11', '7.7.7.3')['id'])['secret']);
+    assert_eq(0, (int)$db->query('SELECT COUNT(*) FROM password_resets')->fetchColumn(), 'code consumed');
+    try { $p->resetPassword('lea@example.org', $code, 'other1111', '7.7.7.2'); throw new Exception('code reused'); }
+    catch (InvalidArgumentException $e) {}
+
+    // Five wrong guesses invalidate the code.
+    $sent = [];
+    $p->requestPasswordReset('lea@example.org', '7.7.7.4');
+    $code = reset_code_from($sent[0]);
+    $wrong = $code === '000000' ? '111111' : '000000';
+    for ($i = 0; $i < 5; $i++) {
+        try { $p->resetPassword('lea@example.org', $wrong, 'newpass22', '7.7.7.5'); } catch (InvalidArgumentException $e) {}
+    }
+    try { $p->resetPassword('lea@example.org', $code, 'newpass22', '7.7.7.6'); throw new Exception('code survived 5 wrong guesses'); }
+    catch (InvalidArgumentException $e) {}
+
+    // Expired code is rejected.
+    $sent = [];
+    $p->requestPasswordReset('lea@example.org', '7.7.7.7');
+    $code = reset_code_from($sent[0]);
+    $db->exec('UPDATE password_resets SET expires_at = NOW() - INTERVAL 1 SECOND');
+    try { $p->resetPassword('lea@example.org', $code, 'newpass33', '7.7.7.7'); throw new Exception('expired code accepted'); }
+    catch (InvalidArgumentException $e) {}
+
+    // Failed send: no code left behind, error points at support.
+    $failing = new SinitPortal($db, ['mail_fn' => static function () { return false; }]);
+    try { $failing->requestPasswordReset('lea@example.org', '7.7.7.8'); throw new Exception('send failure hidden'); }
+    catch (RuntimeException $e) { assert_true(strpos($e->getMessage(), 'synitlab@gmail.com') !== false); }
+    assert_eq(0, (int)$db->query('SELECT COUNT(*) FROM password_resets')->fetchColumn(), 'no code after failed send');
+}
+
+function test_portal_password_reset_rate_limited()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = new SinitPortal($db, ['reset_max_attempts' => 2, 'mail_fn' => capture_mail($sent)]);
+    $p->requestPasswordReset('a@example.org', '8.8.8.8');
+    $p->requestPasswordReset('b@example.org', '8.8.8.8');
+    try { $p->requestPasswordReset('c@example.org', '8.8.8.8'); throw new Exception('IP not rate-limited'); }
+    catch (SinitTooManyAttempts $e) {}
+    // Same e-mail from other IPs is limited too.
+    $p->requestPasswordReset('d@example.org', '8.8.8.1');
+    $p->requestPasswordReset('d@example.org', '8.8.8.2');
+    try { $p->requestPasswordReset('D@example.org', '8.8.8.3'); throw new Exception('e-mail not rate-limited'); }
+    catch (SinitTooManyAttempts $e) {}
+    // Reset buckets don't lock normal logins.
+    assert_true($p->authenticate('4917000001', 'plainpw1', '8.8.8.8') !== null);
 }

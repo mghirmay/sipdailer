@@ -138,6 +138,17 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     KEY ix_login_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Single-use password reset codes (stored hashed; deleted on use, expiry, or too many attempts).
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id    INT UNSIGNED NOT NULL,
+    code_hash  VARCHAR(255) NOT NULL,
+    attempts   TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    expires_at DATETIME     NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    CONSTRAINT fk_pwreset_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Key/value state, e.g. cutover_at (once set, the migration refuses to overwrite balances).
 CREATE TABLE IF NOT EXISTS meta (
     k VARCHAR(64)  NOT NULL,

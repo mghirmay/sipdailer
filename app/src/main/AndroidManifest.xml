@@ -44,6 +44,12 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
+            android:name=".ForgotPasswordActivity"
+            android:label="Reset Password"
+            android:exported="false"
+            android:parentActivityName=".LoginActivity" />
+
+        <activity
             android:name=".WalkieTalkieActivity"
             android:exported="false" />
 

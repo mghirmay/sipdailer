@@ -1,10 +1,18 @@
 package de.synitlabs.sinitphone;
 
+import android.content.Context;
 import android.content.SharedPreferences;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.preference.PreferenceManager;
 
 /**
- * Where the sinitPHONE account API lives (login, balance, call history, user info, refill requests).
- * Single place for the default path, so all screens use the same endpoint.
+ * Where the sinitPHONE account API lives (login, balance, call history, user info, refill requests,
+ * registration, password reset), plus shared validation and server settings dialog helpers.
  */
 public final class ApiConfig {
     public static final String DEFAULT_DOMAIN = "synitlabs.de";
@@ -12,6 +20,7 @@ public final class ApiConfig {
     public static final String DEFAULT_API_PATH = "/webAPI/api.php";
     /** Old default; still served on the server as an alias of api.php for older app versions. */
     static final String LEGACY_API_PATH = "/webAPI/magnusbillingApi.php";
+    public static final String SUPPORT_EMAIL = "synitlab@gmail.com";
 
     private ApiConfig() {}
 
@@ -32,5 +41,42 @@ public final class ApiConfig {
 
     public static String apiUrl(SharedPreferences prefs) {
         return "https://" + domain(prefs) + apiPath(prefs);
+    }
+
+    public static boolean isValidPassword(String password) {
+        return password != null
+                && password.length() >= 8
+                && password.length() <= 80
+                && !password.matches(".*[\\s;\\[\\]:@/].*");
+    }
+
+    public static void showServerSettingsDialog(Context context, Runnable onSaved) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_server_settings, null);
+        EditText etDomain = dialogView.findViewById(R.id.edit_domain);
+        EditText etPath = dialogView.findViewById(R.id.edit_api_path);
+
+        etDomain.setText(prefs.getString("domainPref", DEFAULT_DOMAIN));
+        etPath.setText(apiPath(prefs));
+
+        new AlertDialog.Builder(context)
+                .setTitle("Server Settings")
+                .setView(dialogView)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String domain = etDomain.getText().toString().trim();
+                    String path = etPath.getText().toString().trim();
+
+                    prefs.edit()
+                            .putString("domainPref", domain)
+                            .putString("apiPathPref", path)
+                            .apply();
+
+                    if (onSaved != null) {
+                        onSaved.run();
+                    }
+                    Toast.makeText(context, "Settings updated", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 }

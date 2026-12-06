@@ -37,7 +37,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Register with your phone number to start calling"
+        android:text="Register with your phone number and email to start calling"
         android:textSize="14sp"
         android:textColor="@color/text_secondary"
         android:gravity="center"
@@ -49,6 +49,14 @@
         android:layout_height="wrap_content"
         android:hint="Phone Number (e.g. 49178095678123)"
         android:inputType="phone"
+        android:layout_marginBottom="12dp"/>
+
+    <EditText
+        android:id="@+id/reg_email"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Email Address (for welcome guide &amp; password reset)"
+        android:inputType="textEmailAddress"
         android:layout_marginBottom="12dp"/>
 
     <EditText

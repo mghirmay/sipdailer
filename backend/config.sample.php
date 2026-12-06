@@ -75,6 +75,14 @@ return [
     'register_max_attempts'   => 5,
     'register_window_seconds' => 3600,
 
+    // Welcome & password-reset e-mails.
+    'mail_from'               => 'sinitPHONE <noreply@synitlabs.de>',
+    'support_email'           => 'synitlab@gmail.com',
+    'portal_url'              => 'https://synitlabs.de/webAPI/login.php',
+    'reset_code_ttl_seconds'  => 1800,
+    'reset_max_attempts'      => 5,
+    'reset_window_seconds'    => 3600,
+
     // Override MagnusBilling's initblock/billingblock (1/1) during migration: 60/60 = per-minute billing.
     'rate_min_seconds'       => 60,
     'rate_increment_seconds' => 60,

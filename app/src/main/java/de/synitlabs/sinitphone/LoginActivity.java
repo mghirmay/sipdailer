@@ -3,16 +3,13 @@ package de.synitlabs.sinitphone;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ProgressBar;
-import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.preference.PreferenceManager;
 
@@ -21,7 +18,7 @@ import org.json.JSONObject;
 public class LoginActivity extends AppCompatActivity {
 
     private EditText etUsername, etPassword;
-    private Button btnLogin, btnSkip, btnGoRegister;
+    private Button btnLogin, btnSkip, btnGoRegister, btnForgotPassword;
     private ImageButton btnServerSettings;
     private ProgressBar progressBar;
     private final MagnusApiClient apiClient = new MagnusApiClient();
@@ -35,6 +32,7 @@ public class LoginActivity extends AppCompatActivity {
         etUsername = findViewById(R.id.login_username);
         etPassword = findViewById(R.id.login_password);
         btnLogin = findViewById(R.id.btn_login);
+        btnForgotPassword = findViewById(R.id.btn_forgot_password);
         btnSkip = findViewById(R.id.btn_skip_login);
         btnServerSettings = findViewById(R.id.btn_server_settings);
         btnGoRegister = findViewById(R.id.tv_register_link);
@@ -43,6 +41,14 @@ public class LoginActivity extends AppCompatActivity {
         updateApiUrl();
 
         btnLogin.setOnClickListener(v -> attemptLogin());
+        btnForgotPassword.setOnClickListener(v -> {
+            Intent intent = new Intent(this, ForgotPasswordActivity.class);
+            String typed = etUsername.getText().toString().trim();
+            if (typed.contains("@")) {
+                intent.putExtra(ForgotPasswordActivity.EXTRA_EMAIL, typed);
+            }
+            startActivity(intent);
+        });
         btnSkip.setOnClickListener(v -> {
             if (isTaskRoot()) {
                 Intent intent = new Intent(this, MainActivity.class);
@@ -51,7 +57,7 @@ public class LoginActivity extends AppCompatActivity {
             }
             finish();
         });
-        btnServerSettings.setOnClickListener(v -> showServerSettingsDialog());
+        btnServerSettings.setOnClickListener(v -> ApiConfig.showServerSettingsDialog(this, this::updateApiUrl));
         btnGoRegister.setOnClickListener(v -> {
             startActivity(new Intent(this, RegisterActivity.class));
         });
@@ -60,35 +66,6 @@ public class LoginActivity extends AppCompatActivity {
     private void updateApiUrl() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         apiClient.setBaseUrl(ApiConfig.apiUrl(prefs));
-    }
-
-    private void showServerSettingsDialog() {
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        
-        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null);
-        EditText etDomain = dialogView.findViewById(R.id.edit_domain);
-        EditText etPath = dialogView.findViewById(R.id.edit_api_path);
-        
-        etDomain.setText(prefs.getString("domainPref", "synitlabs.de"));
-        etPath.setText(ApiConfig.apiPath(prefs));
-
-        new AlertDialog.Builder(this)
-                .setTitle("Server Settings")
-                .setView(dialogView)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String domain = etDomain.getText().toString().trim();
-                    String path = etPath.getText().toString().trim();
-                    
-                    SharedPreferences.Editor editor = prefs.edit();
-                    editor.putString("domainPref", domain);
-                    editor.putString("apiPathPref", path);
-                    editor.apply();
-                    
-                    updateApiUrl();
-                    Toast.makeText(this, "Settings updated", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private void attemptLogin() {
