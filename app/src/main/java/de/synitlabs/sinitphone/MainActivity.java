@@ -121,7 +121,21 @@ public class MainActivity extends AppCompatActivity {
         });
 
         loadFragment(dialpadFragment);
+        if (!getIntent().getBooleanExtra("skipped_login", false) && !hasStoredCredentials()) {
+            startActivity(new Intent(this, LoginActivity.class));
+            return;
+        }
         requestPermissionsAndStart();
+    }
+
+    private boolean hasStoredCredentials() {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+        String sipUser = prefs.getString("namePref", "").trim();
+        String sipPass = prefs.getString("passPref", "");
+        String loginUser = prefs.getString("loginUsernamePref", "").trim();
+        String loginPass = prefs.getString("loginPasswordPref", "");
+        return (!sipUser.isEmpty() && !sipPass.isEmpty())
+                || (!loginUser.isEmpty() && !loginPass.isEmpty());
     }
 
     @Override

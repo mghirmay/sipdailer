@@ -58,12 +58,22 @@
         android:layout_marginBottom="16dp"/>
 
     <TextView
-        android:id="@+id/tv_register_link"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Don't have an account? Register here"
-        android:textColor="@color/secondary"
-        android:padding="8dp"/>
+        android:text="New to sinitPHONE?"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"/>
+
+    <Button
+        android:id="@+id/tv_register_link"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Create Account / Register"
+        android:backgroundTint="@color/secondary"
+        android:textColor="@android:color/white"
+        android:layout_marginBottom="8dp"/>
 
     <Button
         android:id="@+id/btn_skip_login"

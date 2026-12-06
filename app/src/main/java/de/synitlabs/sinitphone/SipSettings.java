@@ -80,6 +80,8 @@ public class SipSettings extends AppCompatActivity {
                     .setPositiveButton("Logout", (dialog, which) -> {
                         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
                         prefs.edit()
+                                .remove("loginUsernamePref")
+                                .remove("loginPasswordPref")
                                 .remove("namePref")
                                 .remove("passPref")
                                 .putBoolean("enabledPref", false)

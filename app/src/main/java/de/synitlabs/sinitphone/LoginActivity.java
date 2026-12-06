@@ -21,9 +21,8 @@ import org.json.JSONObject;
 public class LoginActivity extends AppCompatActivity {
 
     private EditText etUsername, etPassword;
-    private Button btnLogin, btnSkip;
+    private Button btnLogin, btnSkip, btnGoRegister;
     private ImageButton btnServerSettings;
-    private TextView tvRegisterLink;
     private ProgressBar progressBar;
     private final MagnusApiClient apiClient = new MagnusApiClient();
 
@@ -38,7 +37,7 @@ public class LoginActivity extends AppCompatActivity {
         btnLogin = findViewById(R.id.btn_login);
         btnSkip = findViewById(R.id.btn_skip_login);
         btnServerSettings = findViewById(R.id.btn_server_settings);
-        tvRegisterLink = findViewById(R.id.tv_register_link);
+        btnGoRegister = findViewById(R.id.tv_register_link);
         progressBar = findViewById(R.id.login_progress);
 
         updateApiUrl();
@@ -46,12 +45,14 @@ public class LoginActivity extends AppCompatActivity {
         btnLogin.setOnClickListener(v -> attemptLogin());
         btnSkip.setOnClickListener(v -> {
             if (isTaskRoot()) {
-                startActivity(new Intent(this, MainActivity.class));
+                Intent intent = new Intent(this, MainActivity.class);
+                intent.putExtra("skipped_login", true);
+                startActivity(intent);
             }
             finish();
         });
         btnServerSettings.setOnClickListener(v -> showServerSettingsDialog());
-        tvRegisterLink.setOnClickListener(v -> {
+        btnGoRegister.setOnClickListener(v -> {
             startActivity(new Intent(this, RegisterActivity.class));
         });
     }
@@ -129,7 +130,9 @@ public class LoginActivity extends AppCompatActivity {
 
                     Toast.makeText(LoginActivity.this, "Logged in: " + sipUser, Toast.LENGTH_SHORT).show();
                     
-                    startActivity(new Intent(LoginActivity.this, MainActivity.class));
+                    Intent intent = new Intent(LoginActivity.this, MainActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(intent);
                     finish();
                     
                 } catch (Exception e) {

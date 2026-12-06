@@ -92,6 +92,11 @@
 
     <PreferenceCategory android:title="Actions">
         <Preference
+            android:key="loginPref"
+            android:title="Login / Register"
+            android:summary="Sign in or create a new account" />
+
+        <Preference
             android:key="reconnectPref"
             android:title="Force Reconnect"
             android:summary="Manually trigger SIP registration" />
