@@ -16,7 +16,8 @@ $sql = 'SELECT c.*, u.username, u.mbilling_id FROM calls c JOIN users u ON u.id 
         WHERE c.mbilling_id IS NULL AND c.started_at >= ?';
 $args = [isset($o['since']) ? $o['since'] : date('Y-m-d', strtotime('-30 days'))];
 if (isset($o['user'])) {
-    $sql .= ' AND u.username = ?';
+    $sql .= ' AND (u.username = ? OR c.sip_name = ?)';
+    $args[] = $o['user'];
     $args[] = $o['user'];
 }
 $st = $db->prepare($sql . ' ORDER BY c.started_at');
