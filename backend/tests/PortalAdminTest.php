@@ -208,82 +208,6 @@ function test_sip_config_generation()
     try { $g->usersConf(); throw new Exception('newline accepted'); } catch (InvalidArgumentException $e) {}
 }
 
-function test_portal_registration_respects_switch_and_rate_limit()
-{
-    $db = migrated_db();
-    // Disabled by default.
-    $off = new SinitPortal($db, []);
-    try {
-        $off->register(['username' => '4917099901', 'password' => 'validpass1'], '5.5.5.5');
-        throw new Exception('accepted when disabled');
-    } catch (InvalidArgumentException $e) {
-    }
-
-    $sent = [];
-    $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 2, 'register_window_seconds' => 3600,
-        'mail_fn' => capture_mail($sent)]);
-    $u = $p->register([
-        'username' => '+49 178 095678123',
-        'password' => 'validpass1',
-        'firstname' => 'Max',
-        'lastname' => 'Mustermann',
-        'email' => 'max@example.org',
-    ], '5.5.5.5');
-    assert_eq('49178095678123', $u['username']);
-    assert_eq('0.0000', $u['credit']);
-    assert_eq(0, (int)$u['is_admin']);
-    $sip = $p->sipAccount($u['id']);
-    assert_eq('49178095678123', $sip['name']);
-    assert_eq('validpass1', $sip['secret']);
-    assert_true($p->authenticate('49178095678123', 'validpass1', '5.5.5.5') !== null, 'new user can log in');
-    assert_true($p->authenticate('0178 095678123', 'validpass1', '5.5.5.5') !== null, 'login with national phone format');
-    assert_eq(1, count($sent), 'one welcome e-mail');
-    assert_eq('max@example.org', $sent[0]['to']);
-    assert_eq('Welcome to sinitPHONE', $sent[0]['subject']);
-    assert_true(strpos($sent[0]['body'], 'Hello Max,') === 0, 'greets by first name');
-    assert_true(strpos($sent[0]['body'], 'https://synitlabs.de/webAPI/login.php') !== false, 'portal link');
-    assert_true(strpos($sent[0]['body'], 'synitlab@gmail.com') !== false, 'support address');
-    assert_true(strpos($sent[0]['headers'], 'Reply-To: synitlab@gmail.com') !== false, 'reply-to support');
-
-    // Duplicate phone number in different formatting fails (and consumes 2nd attempt on 5.5.5.5).
-    try {
-        $p->register(['username' => '0178095678123', 'password' => 'validpass1', 'email' => 'other@example.org'], '5.5.5.5');
-        throw new Exception('accepted duplicate');
-    } catch (InvalidArgumentException $e) {
-    }
-    // 3rd attempt from same IP is rate-limited.
-    try {
-        $p->register(['username' => '4917099902', 'password' => 'validpass1'], '5.5.5.5');
-        throw new Exception('not rate-limited');
-    } catch (SinitTooManyAttempts $e) {
-    }
-    // Login on same IP is still allowed (separate bucket).
-    assert_true($p->authenticate('49178095678123', 'validpass1', '5.5.5.5') !== null);
-    // Invalid phone number, missing/invalid/duplicate e-mail or weak / SIP-unsafe passwords rejected on another IP.
-    $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 20, 'register_window_seconds' => 3600,
-        'mail_fn' => capture_mail($sent)]);
-    foreach (['', 'not-an-email', "a@b.org\nBcc: x@y.org", 'MAX@example.org'] as $badMail) {
-        try {
-            $p->register(['username' => '4917099904', 'password' => 'validpass1', 'email' => $badMail], '6.6.6.6');
-            throw new Exception("accepted e-mail '$badMail'");
-        } catch (InvalidArgumentException $e) {
-        }
-    }
-    assert_eq(1, count($sent), 'no mail for rejected registrations');
-    try {
-        $p->register(['username' => 'not-a-phone', 'password' => 'validpass1', 'email' => 'np@example.org'], '6.6.6.6');
-        throw new Exception('accepted non-phone');
-    } catch (InvalidArgumentException $e) {
-    }
-    foreach (['short', 'has space1', 'bad;semi1'] as $badPw) {
-        try {
-            $p->register(['username' => '4917099903', 'password' => $badPw, 'email' => 'pw@example.org'], '6.6.6.6');
-            throw new Exception("accepted password $badPw");
-        } catch (InvalidArgumentException $e) {
-        }
-    }
-}
-
 /** mail_fn that records messages instead of sending them. */
 function capture_mail(array &$sent)
 {
@@ -293,92 +217,275 @@ function capture_mail(array &$sent)
     };
 }
 
-function reset_code_from(array $mail)
+function code_from(array $mail)
 {
-    if (!preg_match('/reset code: (\d{6})/', $mail['body'], $m)) {
-        throw new Exception('no reset code in mail');
+    if (!preg_match('/code: (\d{6})/', $mail['body'], $m)) {
+        throw new Exception('no code in mail');
     }
     return $m[1];
 }
 
-function test_portal_password_reset_by_email()
+function verify_portal(PDO $db, array &$sent, array $extra = [])
 {
-    $db = migrated_db();
-    $sent = [];
-    $p = new SinitPortal($db, ['allow_registration' => true, 'mail_fn' => capture_mail($sent)]);
-    $p->register(['username' => '4917099911', 'password' => 'oldpass11', 'firstname' => 'Lea', 'email' => 'lea@example.org'], '7.7.7.1');
-    $sent = [];
-
-    // Unknown e-mail: same generic answer, nothing sent, support address mentioned.
-    $r = $p->requestPasswordReset('nobody@example.org', '7.7.7.2');
-    assert_eq(false, $r['sent']);
-    assert_true(strpos($r['message'], 'synitlab@gmail.com') !== false, 'generic message names support');
-    assert_eq(0, count($sent));
-
-    // Known e-mail (case-insensitive): code mailed to the stored address.
-    $r = $p->requestPasswordReset('LEA@example.org', '7.7.7.2');
-    assert_eq(true, $r['sent']);
-    assert_eq(1, count($sent));
-    assert_eq('lea@example.org', $sent[0]['to']);
-    assert_eq('sinitPHONE Password Reset', $sent[0]['subject']);
-    $code = reset_code_from($sent[0]);
-    $stored = $db->query('SELECT code_hash FROM password_resets')->fetchColumn();
-    assert_true($stored !== $code && strpos($stored, $code) === false, 'code stored hashed');
-
-    // Wrong code is rejected, right code changes portal + SIP password and is single-use.
-    $wrong = $code === '000000' ? '111111' : '000000';
-    try { $p->resetPassword('lea@example.org', $wrong, 'newpass11', '7.7.7.2'); throw new Exception('wrong code accepted'); }
-    catch (InvalidArgumentException $e) {}
-    try { $p->resetPassword('lea@example.org', $code, 'bad pass', '7.7.7.2'); throw new Exception('bad password accepted'); }
-    catch (InvalidArgumentException $e) {}
-    assert_eq('4917099911', $p->resetPassword('lea@example.org', $code, 'newpass11', '7.7.7.2'));
-    assert_eq(null, $p->authenticate('4917099911', 'oldpass11', '7.7.7.3'), 'old password gone');
-    assert_true($p->authenticate('lea@example.org', 'newpass11', '7.7.7.3') !== null, 'new password works');
-    assert_eq('newpass11', $p->sipAccount($p->authenticate('4917099911', 'newpass11', '7.7.7.3')['id'])['secret']);
-    assert_eq(0, (int)$db->query('SELECT COUNT(*) FROM password_resets')->fetchColumn(), 'code consumed');
-    try { $p->resetPassword('lea@example.org', $code, 'other1111', '7.7.7.2'); throw new Exception('code reused'); }
-    catch (InvalidArgumentException $e) {}
-
-    // Five wrong guesses invalidate the code.
-    $sent = [];
-    $p->requestPasswordReset('lea@example.org', '7.7.7.4');
-    $code = reset_code_from($sent[0]);
-    $wrong = $code === '000000' ? '111111' : '000000';
-    for ($i = 0; $i < 5; $i++) {
-        try { $p->resetPassword('lea@example.org', $wrong, 'newpass22', '7.7.7.5'); } catch (InvalidArgumentException $e) {}
-    }
-    try { $p->resetPassword('lea@example.org', $code, 'newpass22', '7.7.7.6'); throw new Exception('code survived 5 wrong guesses'); }
-    catch (InvalidArgumentException $e) {}
-
-    // Expired code is rejected.
-    $sent = [];
-    $p->requestPasswordReset('lea@example.org', '7.7.7.7');
-    $code = reset_code_from($sent[0]);
-    $db->exec('UPDATE password_resets SET expires_at = NOW() - INTERVAL 1 SECOND');
-    try { $p->resetPassword('lea@example.org', $code, 'newpass33', '7.7.7.7'); throw new Exception('expired code accepted'); }
-    catch (InvalidArgumentException $e) {}
-
-    // Failed send: no code left behind, error points at support.
-    $failing = new SinitPortal($db, ['mail_fn' => static function () { return false; }]);
-    try { $failing->requestPasswordReset('lea@example.org', '7.7.7.8'); throw new Exception('send failure hidden'); }
-    catch (RuntimeException $e) { assert_true(strpos($e->getMessage(), 'synitlab@gmail.com') !== false); }
-    assert_eq(0, (int)$db->query('SELECT COUNT(*) FROM password_resets')->fetchColumn(), 'no code after failed send');
+    return new SinitPortal($db, $extra + [
+        'allow_registration' => true,
+        'verify' => ['number' => '+49 711 9999999', 'trunk' => 'sipgate'],
+        'mail_fn' => capture_mail($sent),
+    ]);
 }
 
-function test_portal_password_reset_rate_limited()
+function expect_invalid(callable $fn, $what)
+{
+    try {
+        $fn();
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage();
+    }
+    throw new Exception("not rejected: $what");
+}
+
+function test_registration_by_call_creates_verified_account_with_random_secret()
 {
     $db = migrated_db();
     $sent = [];
-    $p = new SinitPortal($db, ['reset_max_attempts' => 2, 'mail_fn' => capture_mail($sent)]);
-    $p->requestPasswordReset('a@example.org', '8.8.8.8');
-    $p->requestPasswordReset('b@example.org', '8.8.8.8');
-    try { $p->requestPasswordReset('c@example.org', '8.8.8.8'); throw new Exception('IP not rate-limited'); }
+    $p = verify_portal($db, $sent);
+    assert_eq(['call' => true, 'verify_number' => '+49 711 9999999', 'email' => true, 'registration' => true], $p->verifyMethods());
+
+    $r = $p->startVerification(['username' => '+49 178 095678123', 'method' => 'call', 'client' => 'app',
+        'email' => 'max@example.org', 'firstname' => 'Max', 'lastname' => 'Mustermann'], '5.5.5.5');
+    assert_eq('register', $r['purpose']);
+    assert_eq('+49 711 9999999', $r['verify_number']);
+    assert_true(preg_match('/^[0-9a-f]{32}$/', $r['token']) === 1, 'token');
+    assert_eq(['status' => 'pending'], $p->finishVerification($r['token'], '', '5.5.5.5'), 'waiting for call');
+    assert_eq(0, (int)$db->query("SELECT COUNT(*) FROM users WHERE username = '49178095678123'")->fetchColumn(), 'no account yet');
+
+    // The call from another number does nothing; the call from the number confirms.
+    assert_eq('none', $p->confirmCallVerification('+491709999999'));
+    assert_eq('invalid', $p->confirmCallVerification('anonymous'));
+    assert_eq('verified', $p->confirmCallVerification('0178095678123'));
+
+    $f = $p->finishVerification($r['token'], '', '5.5.5.5');
+    assert_eq('verified', $f['status']);
+    assert_true($f['sip_changed'], 'SIP config must be reloaded');
+    assert_eq(null, $f['session'], 'app gets no portal session');
+    $u = $f['user'];
+    assert_eq('49178095678123', $u['username']);
+    assert_eq('0.0000', $u['credit']);
+    assert_eq(1, (int)$u['phone_verified']);
+    $sip = $p->sipAccount($u['id']);
+    assert_true(preg_match('/^[0-9a-f]{24}$/', $sip['secret']) === 1, 'random SIP secret');
+    assert_eq('Max Mustermann', $sip['callerid']);
+    // The app logs in to the API with the SIP secret.
+    assert_true($p->authenticate('49178095678123', $sip['secret'], '5.5.5.5') !== null, 'API login with secret');
+    assert_eq($sip['secret'], $p->userData($u)['sip-password']);
+
+    // Welcome mail.
+    assert_eq(1, count($sent));
+    assert_eq('max@example.org', $sent[0]['to']);
+    assert_eq('Welcome to sinitPHONE', $sent[0]['subject']);
+    assert_true(strpos($sent[0]['body'], 'Hello Max,') === 0);
+    assert_true(strpos($sent[0]['body'], 'https://synitlabs.de/webAPI/login.php') !== false, 'portal link');
+    assert_true(strpos($sent[0]['body'], 'synitlab@gmail.com') !== false, 'support address');
+    assert_true(strpos($sent[0]['headers'], 'Reply-To: synitlab@gmail.com') !== false);
+    assert_true(strpos($sent[0]['body'], $sip['secret']) === false, 'secret never mailed');
+
+    // Token is single use.
+    expect_invalid(function () use ($p, $r) { $p->finishVerification($r['token'], '', '5.5.5.5'); }, 'reused token');
+    // Unknown token.
+    expect_invalid(function () use ($p) { $p->finishVerification(str_repeat('a', 32), '', '5.5.5.5'); }, 'unknown token');
+}
+
+function test_registration_validation()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent, ['verify' => ['number' => '+49 711 9999999', 'max_attempts' => 50]]);
+    $base = ['username' => '4917099904', 'method' => 'call', 'client' => 'app', 'email' => 'new@example.org'];
+    foreach (['', 'not-an-email', "a@b.org\nBcc: x@y.org", 'BEA@example.org'] as $bad) {
+        expect_invalid(function () use ($p, $base, $bad) { $p->startVerification(['email' => $bad] + $base, '6.6.6.6'); }, "e-mail '$bad'");
+    }
+    expect_invalid(function () use ($p, $base) { $p->startVerification(['username' => 'not-a-phone'] + $base, '6.6.6.6'); }, 'non-phone');
+    expect_invalid(function () use ($p, $base) { $p->startVerification(['firstname' => "Ma\nx"] + $base, '6.6.6.6'); }, 'control char in name');
+    expect_invalid(function () use ($p, $base) { $p->startVerification(['firstname' => 'Max;evil'] + $base, '6.6.6.6'); }, 'config char in name');
+    expect_invalid(function () use ($p, $base) { $p->startVerification(['method' => 'sms'] + $base, '6.6.6.6'); }, 'unknown method');
+    // With call verification set up, new accounts can't use e-mail.
+    expect_invalid(function () use ($p, $base) { $p->startVerification(['method' => 'email'] + $base, '6.6.6.6'); }, 'register by e-mail');
+    // Registration switched off.
+    $off = verify_portal($db, $sent, ['allow_registration' => false, 'verify' => ['number' => '+49 711 9999999', 'max_attempts' => 50]]);
+    expect_invalid(function () use ($off, $base) { $off->startVerification($base, '6.6.6.7'); }, 'registration off');
+    // Call verification not configured.
+    $nocall = verify_portal($db, $sent, ['verify' => ['number' => '', 'max_attempts' => 50]]);
+    expect_invalid(function () use ($nocall, $base) { $nocall->startVerification($base, '6.6.6.8'); }, 'call off');
+    assert_eq(0, count($sent), 'nothing mailed');
+}
+
+function test_registration_by_email_when_no_call_number_hides_caller_id()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent, ['verify' => ['number' => '']]);
+    $r = $p->startVerification(['username' => '4917099905', 'method' => 'email', 'client' => 'app', 'email' => 'Eve@Example.org'], '6.6.6.6');
+    assert_eq('Ev*@Example.org', $r['email_hint']);
+    assert_eq(1, count($sent));
+    assert_eq('Eve@Example.org', $sent[0]['to']);
+    $code = code_from($sent[0]);
+    assert_eq(['status' => 'pending'], $p->finishVerification($r['token'], '', '6.6.6.6'));
+    $wrong = $code === '000000' ? '111111' : '000000';
+    expect_invalid(function () use ($p, $r, $wrong) { $p->finishVerification($r['token'], $wrong, '6.6.6.6'); }, 'wrong code');
+    $f = $p->finishVerification($r['token'], $code, '6.6.6.6');
+    assert_eq('verified', $f['status']);
+    assert_eq(0, (int)$f['user']['phone_verified'], 'number not confirmed');
+    $stored = $db->query('SELECT code_hash FROM verifications')->fetchColumn();
+    assert_eq(false, $stored, 'verification deleted');
+
+    // Outgoing calls of this account hide the caller ID; confirmed accounts don't.
+    $db->exec("UPDATE users SET credit = 5 WHERE username = '4917099905'");
+    $router = new SinitCallRouter($db, []);
+    assert_eq('1', $router->route('4917099905', '00491701234567')['SP_HIDE_CID']);
+    assert_eq('0', $router->route('4917000001', '00491701234567')['SP_HIDE_CID']);
+    // Signing in later by call confirms the number.
+    $p2 = verify_portal($db, $sent);
+    $r2 = $p2->startVerification(['username' => '4917099905', 'method' => 'call', 'client' => 'app'], '6.6.6.6');
+    assert_eq('login', $r2['purpose']);
+    $p2->confirmCallVerification('+4917099905');
+    $f2 = $p2->finishVerification($r2['token'], '', '6.6.6.6');
+    assert_eq(1, (int)$f2['user']['phone_verified']);
+    assert_eq('0', $router->route('4917099905', '00491701234567')['SP_HIDE_CID']);
+}
+
+function test_app_sign_in_rotates_secret()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent);
+    $old = $p->sipAccount($db->query("SELECT id FROM users WHERE username = '4917000001'")->fetchColumn())['secret'];
+
+    // By call (existing phone-number account, password from MagnusBilling).
+    $r = $p->startVerification(['username' => '0170 00001', 'method' => 'call', 'client' => 'app'], '7.7.7.1');
+    assert_eq('login', $r['purpose']);
+    assert_eq('verified', $p->confirmCallVerification('4917000001'));
+    $f = $p->finishVerification($r['token'], '', '7.7.7.1');
+    assert_true($f['sip_changed']);
+    $new = $p->sipAccount($f['user']['id'])['secret'];
+    assert_true($new !== $old, 'new secret');
+    assert_eq(null, $p->authenticate('4917000001', 'plainpw1', '7.7.7.9'), 'old password no longer works');
+    assert_true($p->authenticate('4917000001', $new, '7.7.7.9') !== null);
+
+    // By e-mail code (sign in with the e-mail address).
+    $sent = [];
+    $r = $p->startVerification(['username' => 'BEA@example.org', 'method' => 'email', 'client' => 'app'], '7.7.7.2');
+    assert_eq('login', $r['purpose']);
+    assert_eq('bea@example.org', $sent[0]['to'], 'code goes to the stored address');
+    $f = $p->finishVerification($r['token'], code_from($sent[0]), '7.7.7.2');
+    assert_eq('4917000002', $f['user']['username']);
+    assert_true($p->authenticate('4917000002', $p->sipAccount($f['user']['id'])['secret'], '7.7.7.9') !== null);
+
+    // Call sign-in needs the phone number; e-mail sign-in needs an address on the account.
+    expect_invalid(function () use ($p) { $p->startVerification(['username' => 'bea@example.org', 'method' => 'call', 'client' => 'app'], '7.7.7.3'); }, 'call with e-mail');
+    $db->exec("UPDATE users SET email = '' WHERE username = '4917000001'");
+    $msg = expect_invalid(function () use ($p) { $p->startVerification(['username' => '4917000001', 'method' => 'email', 'client' => 'app'], '7.7.7.3'); }, 'no e-mail');
+    assert_true(strpos($msg, 'synitlab@gmail.com') !== false, 'points to support');
+    // Disabled account.
+    expect_invalid(function () use ($p) { $p->startVerification(['username' => '4917000003', 'method' => 'call', 'client' => 'app'], '7.7.7.3'); }, 'inactive');
+}
+
+function test_portal_sign_in_gives_session_and_keeps_secret()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent);
+    $uid = $db->query("SELECT id FROM users WHERE username = '4917000002'")->fetchColumn();
+    $secret = $p->sipAccount($uid)['secret'];
+    $r = $p->startVerification(['username' => '4917000002', 'method' => 'email', 'client' => 'portal'], '8.8.8.1');
+    $f = $p->finishVerification($r['token'], code_from($sent[0]), '8.8.8.1');
+    assert_eq(false, $f['sip_changed'], 'portal sign-in must not log the phone out');
+    assert_eq($secret, $p->sipAccount($uid)['secret']);
+    assert_true(preg_match('/^[0-9a-f]{48}$/', $f['session']) === 1, 'session token');
+    assert_eq('4917000002', $p->sessionUser($f['session'])['username']);
+    assert_eq(null, $p->sessionUser('garbage'));
+    assert_eq(null, $p->sessionUser(str_repeat('0', 48)));
+    $p->endPortalSession($f['session']);
+    assert_eq(null, $p->sessionUser($f['session']), 'logged out');
+
+    // Expired session.
+    $s2 = $p->createPortalSession($uid);
+    $db->exec('UPDATE portal_sessions SET expires_at = NOW() - INTERVAL 1 SECOND');
+    assert_eq(null, $p->sessionUser($s2));
+    // Disabled user.
+    $s3 = $p->createPortalSession($uid);
+    $db->exec("UPDATE users SET active = 0 WHERE id = $uid");
+    assert_eq(null, $p->sessionUser($s3));
+}
+
+function test_call_verification_is_never_ambiguous()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent);
+    $victim = $p->startVerification(['username' => '4917000001', 'method' => 'call', 'client' => 'app'], '9.9.9.1');
+    $attacker = $p->startVerification(['username' => '4917000001', 'method' => 'call', 'client' => 'app'], '9.9.9.2');
+    assert_eq('ambiguous', $p->confirmCallVerification('4917000001'), 'two open: confirm none');
+    assert_eq(['status' => 'pending'], $p->finishVerification($attacker['token'], '', '9.9.9.2'));
+    assert_eq(['status' => 'pending'], $p->finishVerification($victim['token'], '', '9.9.9.1'));
+    // Expired verifications don't count and can't be finished.
+    $db->exec('UPDATE verifications SET expires_at = NOW() - INTERVAL 1 SECOND');
+    assert_eq('none', $p->confirmCallVerification('4917000001'));
+    expect_invalid(function () use ($p, $victim) { $p->finishVerification($victim['token'], '', '9.9.9.1'); }, 'expired');
+}
+
+function test_email_code_guessing_and_send_failure()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent);
+    $r = $p->startVerification(['username' => '4917000002', 'method' => 'email', 'client' => 'app'], '4.4.4.1');
+    $code = code_from($sent[0]);
+    $wrong = $code === '000000' ? '111111' : '000000';
+    for ($i = 0; $i < 5; $i++) {
+        try { $p->finishVerification($r['token'], $wrong, '4.4.4.1'); } catch (InvalidArgumentException $e) {}
+    }
+    expect_invalid(function () use ($p, $r, $code) { $p->finishVerification($r['token'], $code, '4.4.4.1'); }, 'code after 5 wrong guesses');
+    assert_true(strpos($db->query("SELECT code_hash FROM verifications")->fetchColumn() ?: '', $code) === false);
+
+    $failing = new SinitPortal($db, ['mail_fn' => static function () { return false; }]);
+    try {
+        $failing->startVerification(['username' => '4917000002', 'method' => 'email', 'client' => 'app'], '4.4.4.2');
+        throw new Exception('send failure hidden');
+    } catch (SinitMailFailed $e) {
+        assert_true(strpos($e->getMessage(), 'synitlab@gmail.com') !== false);
+    }
+    assert_eq(0, (int)$db->query('SELECT COUNT(*) FROM verifications')->fetchColumn(), 'nothing left after failed send');
+}
+
+function test_verification_rate_limits()
+{
+    $db = migrated_db();
+    $sent = [];
+    $p = verify_portal($db, $sent, ['verify' => ['number' => '+49 711 9999999', 'max_attempts' => 2]]);
+    // Per number, whatever the IP.
+    $p->startVerification(['username' => '4917000001', 'method' => 'call', 'client' => 'app'], '3.3.3.1');
+    $p->startVerification(['username' => '4917000001', 'method' => 'call', 'client' => 'app'], '3.3.3.2');
+    try { $p->startVerification(['username' => '+4917000001', 'method' => 'call', 'client' => 'app'], '3.3.3.3'); throw new Exception('number not limited'); }
     catch (SinitTooManyAttempts $e) {}
-    // Same e-mail from other IPs is limited too.
-    $p->requestPasswordReset('d@example.org', '8.8.8.1');
-    $p->requestPasswordReset('d@example.org', '8.8.8.2');
-    try { $p->requestPasswordReset('D@example.org', '8.8.8.3'); throw new Exception('e-mail not rate-limited'); }
+    // Per IP (2 x max_attempts), whatever the number.
+    $p->startVerification(['username' => '4917000002', 'method' => 'call', 'client' => 'app'], '3.3.3.9');
+    for ($i = 0; $i < 3; $i++) {
+        try { $p->startVerification(['username' => '491700009' . $i, 'method' => 'call', 'client' => 'app', 'email' => "x$i@example.org"], '3.3.3.9'); }
+        catch (InvalidArgumentException $e) {}
+    }
+    try { $p->startVerification(['username' => '4917000099', 'method' => 'call', 'client' => 'app', 'email' => 'y@example.org'], '3.3.3.9'); throw new Exception('IP not limited'); }
     catch (SinitTooManyAttempts $e) {}
-    // Reset buckets don't lock normal logins.
-    assert_true($p->authenticate('4917000001', 'plainpw1', '8.8.8.8') !== null);
+    // Doesn't lock normal logins.
+    assert_true($p->authenticate('4917000001', 'plainpw1', '3.3.3.9') !== null);
+}
+
+function test_verify_trunk_lands_in_verify_context()
+{
+    $db = migrated_db();
+    $db->exec("INSERT INTO trunks (name, host, username, secret, register, define_peer) VALUES ('sipgate', 'sipgate.de', '1234567e0', 'pw', 1, 1)");
+    $conf = (new SinitSipConfig($db, 'sinitphone', 'sipgate'))->trunksConf();
+    assert_true(strpos($conf, "[sipgate]\ntype=peer\nhost=sipgate.de") !== false);
+    assert_true(preg_match('/\[sipgate\][^\[]*context=sinitphone-verify/s', $conf) === 1, 'sipgate -> verify');
+    $other = (new SinitSipConfig($db, 'sinitphone', ''))->trunksConf();
+    assert_true(strpos($other, 'sinitphone-verify') === false, 'off without verify trunk');
 }

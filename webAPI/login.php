@@ -6,6 +6,7 @@
 $allow_registration = false;
 $paypal_id = 'synitlab@gmail.com';
 $support_email = 'synitlab@gmail.com';
+$verify_number = '';
 $bootstrapFile = __DIR__ . '/sinitphone_bootstrap.php';
 if (is_file($bootstrapFile)) {
     try {
@@ -14,6 +15,10 @@ if (is_file($bootstrapFile)) {
         $cfgPaypal = sinitphone_config('paypal_name');
         if (is_string($cfgPaypal) && $cfgPaypal !== '') {
             $paypal_id = $cfgPaypal;
+        }
+        $cfgVerify = sinitphone_config('verify');
+        if (is_array($cfgVerify) && is_string($cfgVerify['number'] ?? null)) {
+            $verify_number = trim($cfgVerify['number']);
         }
         $cfgSupport = sinitphone_config('support_email');
         if (is_string($cfgSupport) && $cfgSupport !== '') {
@@ -31,6 +36,7 @@ if (file_exists($configFile)) {
     }
 }
 $is_email = strpos($paypal_id, '@') !== false;
+$h = static function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -82,28 +88,43 @@ $is_email = strpos($paypal_id, '@') !== false;
                 <h5 id="authSingleTitle" class="mb-4 text-center fw-bold">Sign In</h5>
                 <?php endif; ?>
 
+                <div id="authAlert" class="alert hidden small py-2" role="alert"></div>
+
+                <!-- Passwordless sign-in: phone number / e-mail, confirmed by e-mail code or call -->
                 <form id="loginForm">
+                    <p class="text-secondary small mb-3">No password needed: we send you a one-time code by e-mail<?php if ($verify_number !== ''): ?>, or you confirm your number with a free call<?php endif; ?>.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">PHONE NUMBER OR E-MAIL</label>
+                        <input type="text" id="identifier" class="form-control" required placeholder="49178095678123 or you@example.com">
+                    </div>
+                    <button type="submit" id="emailCodeBtn" class="btn btn-primary w-100 py-2 fw-bold mb-2">Send code by e-mail</button>
+                    <?php if ($verify_number !== ''): ?>
+                    <button type="button" id="callVerifyBtn" class="btn btn-outline-primary w-100 py-2 fw-bold mb-2" onclick="startLogin('call')">Confirm by call (free)</button>
+                    <?php endif; ?>
+                    <div class="text-center">
+                        <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none" onclick="togglePasswordForm()">Sign in with password (older accounts)</button>
+                    </div>
+                </form>
+
+                <!-- Old accounts: password sign-in -->
+                <form id="passwordForm" class="hidden">
                     <div class="mb-3">
                         <label class="form-label small fw-bold">PHONE NUMBER, USERNAME OR E-MAIL</label>
-                        <input type="text" id="username" class="form-control" required placeholder="49178095678123 or you@example.com">
+                        <input type="text" id="username" class="form-control" required placeholder="49178095678123">
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold">PASSWORD</label>
                         <input type="password" id="password" class="form-control" required placeholder="••••••••">
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div class="form-check mb-0">
-                            <input type="checkbox" class="form-check-input" id="rememberMe">
-                            <label class="form-check-label small text-secondary" for="rememberMe">Remember me</label>
-                        </div>
-                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" onclick="switchAuthMode('forgot')">Forgot Password?</button>
+                    <button type="submit" id="loginBtn" class="btn btn-primary w-100 py-2 fw-bold mb-2">Sign In</button>
+                    <div class="text-center">
+                        <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none" onclick="togglePasswordForm()">Back</button>
                     </div>
-                    <button type="submit" id="loginBtn" class="btn btn-primary w-100 py-2 fw-bold">Sign In</button>
                 </form>
 
                 <?php if ($allow_registration): ?>
                 <form id="registerForm" class="hidden">
-                    <p class="text-secondary small mb-3">Register with your phone number and e-mail address to start calling.</p>
+                    <p class="text-secondary small mb-3">No password needed: enter your phone number and e-mail address<?php if ($verify_number !== ''): ?>, then confirm your number with a free call<?php endif; ?>.</p>
                     <div class="mb-3">
                         <label class="form-label small fw-bold">PHONE NUMBER</label>
                         <input type="tel" id="regUsername" class="form-control" required placeholder="49178095678123">
@@ -112,66 +133,43 @@ $is_email = strpos($paypal_id, '@') !== false;
                     <div class="mb-3">
                         <label class="form-label small fw-bold">E-MAIL ADDRESS</label>
                         <input type="email" id="regEmail" class="form-control" required maxlength="190" placeholder="you@example.com">
-                        <div class="form-text">Required for welcome guide &amp; password recovery.</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold">PASSWORD</label>
-                        <input type="password" id="regPassword" class="form-control" required minlength="8" maxlength="80" placeholder="At least 8 characters, no spaces">
+                        <div class="form-text">For the welcome guide and your sign-in codes.</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold">YOUR NAME (OPTIONAL)</label>
                         <input type="text" id="regName" class="form-control" maxlength="100" placeholder="e.g. Samuel">
                     </div>
-                    <button type="submit" id="registerBtn" class="btn btn-success w-100 py-2 fw-bold">Create Account</button>
+                    <button type="submit" id="registerBtn" class="btn btn-success w-100 py-2 fw-bold">Continue</button>
                 </form>
                 <?php endif; ?>
 
-                <div id="forgotSection" class="hidden">
-                    <h5 class="mb-2 text-center fw-bold">Reset Password</h5>
-                    <p class="text-secondary small mb-3 text-center">Enter your registered e-mail address to receive a 6-digit reset code.</p>
-                    <div id="forgotAlert" class="alert hidden small py-2" role="alert"></div>
-
-                    <form id="forgotRequestForm">
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">E-MAIL ADDRESS</label>
-                            <input type="email" id="forgotEmail" class="form-control" required maxlength="190" placeholder="you@example.com">
+                <!-- Second step: waiting for the call / entering the e-mail code -->
+                <div id="verifySection" class="hidden">
+                    <div id="verifyCall" class="hidden text-center">
+                        <h5 class="fw-bold mb-3">Confirm your number</h5>
+                        <p class="small text-secondary mb-2">Call this number from your phone <b id="verifyPhone"></b>:</p>
+                        <h3 class="fw-bold text-primary mb-2"><a id="verifyNumberLink" class="text-decoration-none" href="#"><?php echo $h($verify_number); ?></a></h3>
+                        <p class="small text-secondary mb-3">The call is rejected automatically, so it is free. Your caller ID must not be hidden.</p>
+                        <div class="d-flex justify-content-center align-items-center small text-secondary mb-3">
+                            <div class="spinner-border spinner-border-sm me-2" role="status"></div> Waiting for your call…
                         </div>
-                        <button type="submit" id="forgotRequestBtn" class="btn btn-primary w-100 py-2 fw-bold mb-2">Send Reset Code</button>
-                        <div class="text-center">
-                            <button type="button" class="btn btn-link btn-sm text-decoration-none" onclick="showForgotStep(2)">Already have a reset code?</button>
-                        </div>
-                    </form>
-
-                    <form id="forgotConfirmForm" class="hidden">
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">E-MAIL ADDRESS</label>
-                            <input type="email" id="resetEmail" class="form-control" required maxlength="190" placeholder="you@example.com">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">6-DIGIT RESET CODE</label>
-                            <input type="text" id="resetCode" class="form-control" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="123456">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">NEW PASSWORD</label>
-                            <input type="password" id="resetPassword" class="form-control" required minlength="8" maxlength="80" placeholder="At least 8 characters, no spaces">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">CONFIRM NEW PASSWORD</label>
-                            <input type="password" id="resetPasswordConfirm" class="form-control" required minlength="8" maxlength="80" placeholder="Repeat new password">
-                        </div>
-                        <button type="submit" id="forgotConfirmBtn" class="btn btn-success w-100 py-2 fw-bold mb-2">Update Password</button>
-                        <div class="text-center">
-                            <button type="button" class="btn btn-link btn-sm text-decoration-none" onclick="showForgotStep(1)">Request a new code</button>
-                        </div>
-                    </form>
-
-                    <div class="alert alert-light border small mt-3 mb-2">
-                        Don't have an e-mail address on your account or need help? Please write an e-mail to
-                        <a href="mailto:<?php echo htmlspecialchars($support_email, ENT_QUOTES, 'UTF-8'); ?>" class="fw-bold"><?php echo htmlspecialchars($support_email, ENT_QUOTES, 'UTF-8'); ?></a>.
                     </div>
+                    <form id="verifyCodeForm" class="hidden">
+                        <h5 class="fw-bold mb-3 text-center">Enter your code</h5>
+                        <p class="small text-secondary mb-3 text-center">We sent a 6-digit code to <b id="verifyEmailHint"></b>.</p>
+                        <div class="mb-3">
+                            <input type="text" id="verifyCode" class="form-control form-control-lg text-center" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="123456" autocomplete="one-time-code">
+                        </div>
+                        <button type="submit" id="verifyCodeBtn" class="btn btn-success w-100 py-2 fw-bold mb-2">Confirm</button>
+                    </form>
                     <div class="text-center">
-                        <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none" onclick="switchAuthMode('login')">Back to Sign In</button>
+                        <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none" onclick="cancelVerify()">Back</button>
                     </div>
+                </div>
+
+                <div class="alert alert-light border small mt-3 mb-0">
+                    Need help or no access to your e-mail? Please write to
+                    <a href="mailto:<?php echo $h($support_email); ?>" class="fw-bold"><?php echo $h($support_email); ?></a>.
                 </div>
             </div>
 
@@ -272,6 +270,22 @@ $is_email = strpos($paypal_id, '@') !== false;
 <script>
 let currentUser = '';
 let currentPass = '';
+let currentSession = '';
+let verifyToken = '';
+let verifyMethod = '';
+let verifyPoll = null;
+let verifyBusy = false;
+
+/** Adds the credentials: a portal session (passwordless sign-in) or username + password (old accounts). */
+function addAuth(formData) {
+    if (currentSession) {
+        formData.append('session', currentSession);
+    } else {
+        formData.append('username', currentUser);
+        formData.append('password', currentPass);
+    }
+    return formData;
+}
 const PAYPAL_NAME = '<?php echo $paypal_id; ?>';
 const isEmail = <?php echo $is_email ? 'true' : 'false'; ?>;
 let selectedAmount = 25;
@@ -290,18 +304,19 @@ function updatePaypalLinks() {
 }
 
 function refreshDashboard() {
-    if (!currentUser || !currentPass) return;
-    
+    if (!currentSession && (!currentUser || !currentPass)) return;
+
     const formData = new FormData();
     formData.append('action', 'login');
-    formData.append('username', currentUser);
-    formData.append('password', currentPass);
+    addAuth(formData);
 
-    fetch('magnusbillingApi.php', { method: 'POST', body: formData })
+    fetch('api.php', { method: 'POST', body: formData })
     .then(r => r.json())
     .then(res => {
         if (res.status === 'success') {
             updateUI(res.data, res.calls);
+        } else if (res.session_expired) {
+            handleLogout();
         }
     });
 }
@@ -343,63 +358,30 @@ function updateUI(data, calls) {
         });
     }
     
+    currentUser = data.accountcode || currentUser;
     updatePaypalLinks();
-    
+
     // Set up auto-refresh if not already running
     if (!refreshInterval) {
         refreshInterval = setInterval(refreshDashboard, 15000);
     }
 }
 
+const VERIFY_NUMBER = <?php echo json_encode($verify_number); ?>;
+
 window.addEventListener('load', () => {
-    const savedUser = localStorage.getItem('sinit_username');
-    const savedPass = localStorage.getItem('sinit_password');
-    if (savedUser && savedPass) {
-        document.getElementById('username').value = savedUser;
-        document.getElementById('password').value = savedPass;
-        document.getElementById('rememberMe').checked = true;
+    let saved = '';
+    try { saved = sessionStorage.getItem('sinit_session') || ''; } catch (e) {}
+    if (saved) {
+        currentSession = saved;
+        refreshDashboard();
     }
 });
 
-function switchAuthMode(mode) {
-    const loginForm = document.getElementById('loginForm');
-    const regForm = document.getElementById('registerForm');
-    const forgotSection = document.getElementById('forgotSection');
-    const authTabs = document.getElementById('authTabs');
-    const authSingleTitle = document.getElementById('authSingleTitle');
-    const tabLogin = document.getElementById('tabLoginBtn');
-    const tabReg = document.getElementById('tabRegisterBtn');
-
-    loginForm.classList.add('hidden');
-    if (regForm) regForm.classList.add('hidden');
-    if (forgotSection) forgotSection.classList.add('hidden');
-    if (authTabs) authTabs.classList.remove('hidden');
-    if (authSingleTitle) authSingleTitle.classList.remove('hidden');
-
-    if (mode === 'register' && regForm) {
-        regForm.classList.remove('hidden');
-        if (tabLogin) tabLogin.classList.remove('active');
-        if (tabReg) tabReg.classList.add('active');
-    } else if (mode === 'forgot' && forgotSection) {
-        forgotSection.classList.remove('hidden');
-        if (authTabs) authTabs.classList.add('hidden');
-        if (authSingleTitle) authSingleTitle.classList.add('hidden');
-        showForgotStep(1);
-        const loginVal = document.getElementById('username').value.trim();
-        if (loginVal.includes('@')) {
-            document.getElementById('forgotEmail').value = loginVal;
-        }
-    } else {
-        loginForm.classList.remove('hidden');
-        if (tabReg) tabReg.classList.remove('active');
-        if (tabLogin) tabLogin.classList.add('active');
-    }
-}
-
-function showForgotAlert(msg, isError) {
-    const el = document.getElementById('forgotAlert');
+function showAuthAlert(msg, isError) {
+    const el = document.getElementById('authAlert');
     if (!msg) {
-        el.classList.add('hidden');
+        el.className = 'alert hidden small py-2';
         el.textContent = '';
         return;
     }
@@ -407,42 +389,168 @@ function showForgotAlert(msg, isError) {
     el.textContent = msg;
 }
 
-function showForgotStep(step) {
-    const reqForm = document.getElementById('forgotRequestForm');
-    const confForm = document.getElementById('forgotConfirmForm');
-    if (step === 2) {
-        const email = document.getElementById('forgotEmail').value.trim();
-        if (email) document.getElementById('resetEmail').value = email;
-        reqForm.classList.add('hidden');
-        confForm.classList.remove('hidden');
+function showOnly(id) {
+    ['loginForm', 'passwordForm', 'registerForm', 'verifySection'].forEach(x => {
+        const el = document.getElementById(x);
+        if (el) el.classList.toggle('hidden', x !== id);
+    });
+    const tabs = document.getElementById('authTabs');
+    if (tabs) tabs.classList.toggle('hidden', id === 'verifySection');
+}
+
+function switchAuthMode(mode) {
+    stopVerifyPoll();
+    showAuthAlert('');
+    const tabLogin = document.getElementById('tabLoginBtn');
+    const tabReg = document.getElementById('tabRegisterBtn');
+    if (mode === 'register' && document.getElementById('registerForm')) {
+        showOnly('registerForm');
+        if (tabLogin) tabLogin.classList.remove('active');
+        if (tabReg) tabReg.classList.add('active');
     } else {
-        confForm.classList.add('hidden');
-        reqForm.classList.remove('hidden');
-        showForgotAlert('');
+        showOnly('loginForm');
+        if (tabReg) tabReg.classList.remove('active');
+        if (tabLogin) tabLogin.classList.add('active');
     }
+}
+
+function togglePasswordForm() {
+    showAuthAlert('');
+    const pw = document.getElementById('passwordForm');
+    showOnly(pw.classList.contains('hidden') ? 'passwordForm' : 'loginForm');
+}
+
+function postApi(fields) {
+    const formData = new FormData();
+    Object.keys(fields).forEach(k => formData.append(k, fields[k]));
+    return fetch('api.php', { method: 'POST', body: formData }).then(r => r.json());
+}
+
+const isValidEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+function startVerify(fields, phoneLabel) {
+    if (verifyBusy) return;
+    verifyBusy = true;
+    showAuthAlert('');
+    postApi(Object.assign({ action: 'verify_start', client: 'portal' }, fields))
+    .then(res => {
+        verifyBusy = false;
+        if (res.status !== 'success') {
+            return showAuthAlert(res.message || 'Could not start, please try again.', true);
+        }
+        const d = res.data;
+        verifyToken = d.token;
+        verifyMethod = d.method;
+        showOnly('verifySection');
+        document.getElementById('verifyCall').classList.toggle('hidden', d.method !== 'call');
+        document.getElementById('verifyCodeForm').classList.toggle('hidden', d.method !== 'email');
+        if (d.method === 'call') {
+            document.getElementById('verifyPhone').textContent = phoneLabel || '';
+            document.getElementById('verifyNumberLink').textContent = d.verify_number;
+            document.getElementById('verifyNumberLink').href = 'tel:' + d.verify_number.replace(/[^0-9+]/g, '');
+            const until = Date.now() + (d.expires_in || 600) * 1000;
+            stopVerifyPoll();
+            verifyPoll = setInterval(() => {
+                if (Date.now() > until) {
+                    stopVerifyPoll();
+                    return showAuthAlert('The confirmation has expired. Please start again.', true);
+                }
+                finishVerify('');
+            }, 3000);
+        } else {
+            document.getElementById('verifyEmailHint').textContent = d.email_hint;
+            document.getElementById('verifyCode').value = '';
+            document.getElementById('verifyCode').focus();
+        }
+    })
+    .catch(() => {
+        verifyBusy = false;
+        showAuthAlert('Network error, please try again.', true);
+    });
+}
+
+function finishVerify(code) {
+    if (!verifyToken || verifyBusy) return;
+    verifyBusy = true;
+    postApi({ action: 'verify_finish', token: verifyToken, code: code })
+    .then(res => {
+        verifyBusy = false;
+        if (res.status !== 'success') {
+            if (code || /expired|used/i.test(res.message || '')) {
+                if (!code) stopVerifyPoll();
+                showAuthAlert(res.message || 'Confirmation failed.', true);
+            }
+            return;
+        }
+        if (res.verify_status !== 'verified') return;
+        stopVerifyPoll();
+        verifyToken = '';
+        currentSession = res.session;
+        try { sessionStorage.setItem('sinit_session', currentSession); } catch (e) {}
+        if (res.purpose === 'register') {
+            alert('Welcome to sinitPHONE! Your account is ready. We sent you a welcome e-mail.\n\n'
+                + 'Install the sinitPHONE app and sign in with your phone number - no password needed.');
+        }
+        showAuthAlert('');
+        updateUI(res.data, res.calls || []);
+    })
+    .catch(() => {
+        verifyBusy = false;
+        if (code) showAuthAlert('Network error, please try again.', true);
+    });
+}
+
+function stopVerifyPoll() {
+    if (verifyPoll) clearInterval(verifyPoll);
+    verifyPoll = null;
+}
+
+function cancelVerify() {
+    stopVerifyPoll();
+    verifyToken = '';
+    switchAuthMode('login');
+}
+
+function startLogin(method) {
+    const id = document.getElementById('identifier').value.trim();
+    if (!id) return showAuthAlert('Please enter your phone number or e-mail address.', true);
+    if (method === 'call' && id.includes('@')) {
+        return showAuthAlert('Please enter your phone number to confirm by call.', true);
+    }
+    startVerify({ username: id, method: method }, id);
 }
 
 document.getElementById('loginForm').onsubmit = function(e) {
     e.preventDefault();
+    startLogin('email');
+};
+
+document.getElementById('verifyCodeForm').onsubmit = function(e) {
+    e.preventDefault();
+    const code = document.getElementById('verifyCode').value.trim();
+    if (!/^\d{6}$/.test(code)) return showAuthAlert('Please enter the 6-digit code from the e-mail.', true);
+    finishVerify(code);
+};
+
+document.getElementById('passwordForm').onsubmit = function(e) {
+    e.preventDefault();
+    currentSession = '';
     currentUser = document.getElementById('username').value;
     currentPass = document.getElementById('password').value;
-    
+
     const formData = new FormData();
     formData.append('action', 'login');
-    formData.append('username', currentUser);
-    formData.append('password', currentPass);
+    addAuth(formData);
 
-    fetch('magnusbillingApi.php', { method: 'POST', body: formData })
+    fetch('api.php', { method: 'POST', body: formData })
     .then(r => r.json())
     .then(res => {
         if (res.status === 'success') {
-            if (document.getElementById('rememberMe').checked) {
-                localStorage.setItem('sinit_username', currentUser);
-                localStorage.setItem('sinit_password', currentPass);
-            }
+            showAuthAlert('');
             updateUI(res.data, res.calls);
-        } else alert(res.message);
-    });
+        } else showAuthAlert(res.message || 'Sign-in failed', true);
+    })
+    .catch(() => showAuthAlert('Network error, please try again.', true));
 };
 
 const registerForm = document.getElementById('registerForm');
@@ -451,135 +559,35 @@ if (registerForm) {
         e.preventDefault();
         const phone = document.getElementById('regUsername').value.trim();
         const email = document.getElementById('regEmail').value.trim();
-        const pass = document.getElementById('regPassword').value;
         const name = document.getElementById('regName').value.trim();
-        if (!phone) return alert('Please enter your phone number.');
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            return alert('Please enter a valid e-mail address.');
-        }
-        if (pass.length < 8 || pass.length > 80 || /[\s;\[\]:@\/]/.test(pass)) {
-            return alert('Password: 8-80 characters, no spaces or ; [ ] : @ /');
-        }
-        const btn = document.getElementById('registerBtn');
-        btn.disabled = true;
-        const formData = new FormData();
-        formData.append('action', 'register');
-        formData.append('username', phone);
-        formData.append('email', email);
-        formData.append('password', pass);
-        formData.append('firstname', name);
-
-        fetch('api.php', { method: 'POST', body: formData })
-        .then(r => r.json())
-        .then(res => {
-            btn.disabled = false;
-            if (res.status === 'success') {
-                currentUser = (res.data && (res.data.accountcode || res.data['sip-username'])) || phone;
-                currentPass = pass;
-                updateUI(res.data, []);
-            } else {
-                alert(res.message || 'Registration failed');
-            }
-        })
-        .catch(() => {
-            btn.disabled = false;
-            alert('Network error, please try again.');
-        });
+        if (!phone) return showAuthAlert('Please enter your phone number.', true);
+        if (!isValidEmail(email)) return showAuthAlert('Please enter a valid e-mail address.', true);
+        startVerify({ username: phone, email: email, firstname: name, method: VERIFY_NUMBER ? 'call' : 'email' }, phone);
     };
 }
-
-document.getElementById('forgotRequestForm').onsubmit = function(e) {
-    e.preventDefault();
-    const email = document.getElementById('forgotEmail').value.trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return showForgotAlert('Please enter a valid e-mail address.', true);
-    }
-    const btn = document.getElementById('forgotRequestBtn');
-    btn.disabled = true;
-    showForgotAlert('');
-    const formData = new FormData();
-    formData.append('action', 'forgot_password');
-    formData.append('email', email);
-
-    fetch('api.php', { method: 'POST', body: formData })
-    .then(r => r.json())
-    .then(res => {
-        btn.disabled = false;
-        if (res.status === 'success') {
-            showForgotStep(2);
-            showForgotAlert(res.message, false);
-        } else {
-            showForgotAlert(res.message || 'Could not send reset code.', true);
-        }
-    })
-    .catch(() => {
-        btn.disabled = false;
-        showForgotAlert('Network error, please try again.', true);
-    });
-};
-
-document.getElementById('forgotConfirmForm').onsubmit = function(e) {
-    e.preventDefault();
-    const email = document.getElementById('resetEmail').value.trim();
-    const code = document.getElementById('resetCode').value.trim();
-    const pass = document.getElementById('resetPassword').value;
-    const pass2 = document.getElementById('resetPasswordConfirm').value;
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return showForgotAlert('Please enter a valid e-mail address.', true);
-    }
-    if (!/^\d{6}$/.test(code)) {
-        return showForgotAlert('Please enter the 6-digit reset code from your e-mail.', true);
-    }
-    if (pass.length < 8 || pass.length > 80 || /[\s;\[\]:@\/]/.test(pass)) {
-        return showForgotAlert('Password: 8-80 characters, no spaces or ; [ ] : @ /', true);
-    }
-    if (pass !== pass2) {
-        return showForgotAlert('Passwords do not match.', true);
-    }
-    const btn = document.getElementById('forgotConfirmBtn');
-    btn.disabled = true;
-    showForgotAlert('');
-    const formData = new FormData();
-    formData.append('action', 'reset_password');
-    formData.append('email', email);
-    formData.append('code', code);
-    formData.append('password', pass);
-
-    fetch('api.php', { method: 'POST', body: formData })
-    .then(r => r.json())
-    .then(res => {
-        btn.disabled = false;
-        if (res.status === 'success') {
-            document.getElementById('username').value = email;
-            document.getElementById('password').value = '';
-            switchAuthMode('login');
-            alert(res.message || 'Password updated. You can now sign in.');
-        } else {
-            showForgotAlert(res.message || 'Password reset failed.', true);
-        }
-    })
-    .catch(() => {
-        btn.disabled = false;
-        showForgotAlert('Network error, please try again.', true);
-    });
-};
 
 document.getElementById('refillForm').onsubmit = function(e) {
     e.preventDefault();
     const amount = document.getElementById('refillAmount').value;
     const formData = new FormData();
     formData.append('action', 'manual_refill');
-    formData.append('username', currentUser);
-    formData.append('password', currentPass);
+    addAuth(formData);
     formData.append('amount', amount);
-    fetch('magnusbillingApi.php', { method: 'POST', body: formData })
+    fetch('api.php', { method: 'POST', body: formData })
     .then(r => r.json())
     .then(res => alert(res.message));
 };
 
-function handleLogout() { 
+function handleLogout() {
     if (refreshInterval) clearInterval(refreshInterval);
-    location.reload(); 
+    const done = () => location.reload();
+    try { sessionStorage.removeItem('sinit_session'); } catch (e) {}
+    try { localStorage.removeItem('sinit_username'); localStorage.removeItem('sinit_password'); } catch (e) {}
+    if (currentSession) {
+        postApi({ action: 'logout', session: currentSession }).then(done, done);
+    } else {
+        done();
+    }
 }
 </script>
 </body>

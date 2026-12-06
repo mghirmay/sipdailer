@@ -70,18 +70,27 @@ return [
     // Failed logins per username+IP within login_window_seconds before further attempts are refused.
     'login_max_attempts'   => 8,
     'login_window_seconds' => 900,
-    // Self-registration via action=register (kept off until after cutover; starts with EUR 0 credit).
-    'allow_registration'      => false,
-    'register_max_attempts'   => 5,
-    'register_window_seconds' => 3600,
+    // Self-registration from the app / portal (starts with EUR 0 credit).
+    'allow_registration' => false,
 
-    // Welcome & password-reset e-mails.
-    'mail_from'               => 'sinitPHONE <noreply@synitlabs.de>',
-    'support_email'           => 'synitlab@gmail.com',
-    'portal_url'              => 'https://synitlabs.de/webAPI/login.php',
-    'reset_code_ttl_seconds'  => 1800,
-    'reset_max_attempts'      => 5,
-    'reset_window_seconds'    => 3600,
+    // Passwordless sign-in (app 2.2 / portal). Customers confirm their phone number by calling 'number' from
+    // their mobile; the call arrives on trunk 'trunk' (add it in the admin page, register = 1) and is
+    // rejected unanswered. Empty number = call verification off: sign-in by e-mail code only, and new
+    // accounts confirmed by e-mail call out with their caller ID hidden.
+    'verify' => [
+        'number'         => '',          // e.g. '+49 711 1234567', shown in the app/portal
+        'trunk'          => 'sipgate',
+        'ttl_seconds'    => 600,
+        'max_attempts'   => 5,           // per IP and per phone number / e-mail ...
+        'window_seconds' => 3600,        // ... within this window
+    ],
+    'portal_session_seconds' => 43200,
+
+    // E-mails (welcome, sign-in codes). Sent with PHP mail() -> msmtp (see backend/README.md); with Gmail the
+    // sender must be the Gmail account itself.
+    'mail_from'     => 'sinitPHONE <synitlab@gmail.com>',
+    'support_email' => 'synitlab@gmail.com',
+    'portal_url'    => 'https://synitlabs.de/webAPI/login.php',
 
     // Override MagnusBilling's initblock/billingblock (1/1) during migration: 60/60 = per-minute billing.
     'rate_min_seconds'       => 60,

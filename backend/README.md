@@ -173,3 +173,48 @@ Nothing here is automated on purpose; each step is easy to check by hand.
    `DROP USER 'mbillingUser'@'localhost'`; remove `mbilling_db` from `/etc/sinitphone/config.php`.
 7. Also on the server: switch off `Options Indexes` for `/var/www/html`.
 8. Update the docs: `SinitPhoneApp/CLAUDE.md` (web API section), the workspace `CLAUDE.md`, the plan.
+
+## Passwordless sign-in (app 2.2, portal)
+
+Customers never see a password. They confirm their phone number with a free call, or get a one-time code
+by e-mail:
+
+| Step | How |
+|---|---|
+| Register (app/portal) | phone + e-mail (+ name) → **call** the verification number from that phone → account with a random SIP secret, welcome e-mail |
+| New phone / reinstall | phone number → call (or e-mail code) → **new** SIP secret, the old device stops working |
+| Portal sign-in | phone or e-mail → e-mail code (or call) → portal session (`portal_sessions`), the app's secret is untouched |
+| No e-mail access | customer writes to `support_email` |
+
+API: `verify_methods`, `verify_start`, `verify_finish` (the app polls it while the customer calls), `logout`;
+`login`/`user_info`/`call`/`balance`/`manual_refill` take a portal `session` instead of username/password.
+The old `register` action answers "please update the app". Password sign-in still works for old accounts.
+
+**Verification call:** a number at a SIP provider (e.g. sipgate basic) as a trunk named like `verify.trunk`
+(admin page → trunks, `register = 1`, `define_peer = 1`); its calls land in `[sinitphone-verify]`, where
+`AGI(sinitphone.php,verify)` confirms the open verification for the caller ID and the call is rejected
+unanswered (`Hangup(17)`). A verification is only confirmed when exactly one is open for that number. Only
+calls arriving on that trunk peer count (`allowguest=no` in `sip.conf`). Set `verify.number` once it works;
+while it is empty, new accounts confirm by e-mail code and call out with the caller ID hidden
+(`users.phone_verified = 0`) until they sign in once by call.
+
+**Upgrade an existing server** (order matters: the database first, the AGI reads `phone_verified`):
+```bash
+mysql sinitphone < sql/upgrade-2.2.sql
+install -m 644 lib/*.php /opt/sinitphone/lib/ && install -m 755 agi/sinitphone.php /var/lib/asterisk/agi-bin/
+cp asterisk/extensions_sinitphone.conf /etc/asterisk/ && asterisk -rx "dialplan reload"
+# webAPI/api.php, login.php, sinitphone_bootstrap.php -> /var/www/html/webAPI/; new config keys from config.sample.php
+```
+
+**E-mail via msmtp + Gmail** (send-only: no daemon, no open port, nothing that could relay spam):
+```bash
+apt-get install -y msmtp
+# /etc/msmtprc  (root:www-data, mode 640 — contains the Gmail app password)
+#   defaults / auth on / tls on / tls_trust_file /etc/ssl/certs/ca-certificates.crt / logfile /var/log/msmtp.log
+#   account gmail / host smtp.gmail.com / port 587 / from synitlab@gmail.com / user synitlab@gmail.com
+#   passwordeval cat /etc/sinitphone/gmail-app-password
+#   account default : gmail
+# php.ini (fpm + apache2 + cli): sendmail_path = "/usr/bin/msmtp -t"
+```
+The app password is a Google "App password" (2-step verification required), revocable at any time. Gmail
+allows ~500 messages/day and always sends as the Gmail account, so `mail_from` must be that address.

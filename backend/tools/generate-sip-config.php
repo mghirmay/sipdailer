@@ -7,7 +7,7 @@
 require_once __DIR__ . '/../lib/bootstrap.php';
 
 $cfg = sinitphone_config('asterisk');
-$gen = new SinitSipConfig(sinitphone_db(), $cfg['user_context'] ?? 'sinitphone');
+$gen = new SinitSipConfig(sinitphone_db(), $cfg['user_context'] ?? 'sinitphone', (sinitphone_config('verify') ?? [])['trunk'] ?? '');
 try {
     if (in_array('--print', $argv, true)) {
         echo "### {$cfg['sip_users_conf']}\n", $gen->usersConf(), "\n### {$cfg['sip_trunks_conf']}\n", $gen->trunksConf(),

@@ -31,7 +31,7 @@ function sinitphone_is_https()
 function sinitphone_reload_sip(PDO $db, array $cfg)
 {
     try {
-        $gen = new SinitSipConfig($db, $cfg['asterisk']['user_context'] ?? 'sinitphone');
+        $gen = new SinitSipConfig($db, $cfg['asterisk']['user_context'] ?? 'sinitphone', $cfg['verify']['trunk'] ?? '');
         $written = $gen->write($cfg['asterisk']);
     } catch (Exception $e) {
         error_log('sinitphone SIP config: ' . $e->getMessage());

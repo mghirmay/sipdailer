@@ -39,41 +39,45 @@ public class MagnusApiClient {
         executePostRequest(baseUrl, body, callback::onSuccess, callback::onError);
     }
 
-    public void register(String username, String password, String firstname, String lastname, String email, ApiCallback<JSONObject> callback) {
+    /** Which verification methods the server offers: {"call", "verify_number", "email", "registration"}. */
+    public void verifyMethods(ApiCallback<JSONObject> callback) {
         JSONObject body = new JSONObject();
         try {
-            body.put("action", "register");
+            body.put("action", "verify_methods");
+        } catch (Exception ignored) {}
+        executePostRequest(baseUrl, body, json -> callback.onSuccess(json.getJSONObject("data")), callback::onError);
+    }
+
+    /**
+     * Starts a passwordless sign-in / registration. method: "call" or "email". For a new account email is
+     * required. Returns {"token", "purpose", "method", "verify_number", "email_hint", "expires_in"}.
+     */
+    public void verifyStart(String username, String method, String email, String firstname,
+                            ApiCallback<JSONObject> callback) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("action", "verify_start");
+            body.put("client", "app");
             body.put("username", username);
-            body.put("password", password);
-            body.put("firstname", firstname);
-            body.put("lastname", lastname);
-            body.put("email", email);
+            body.put("method", method);
+            body.put("email", email == null ? "" : email);
+            body.put("firstname", firstname == null ? "" : firstname);
+        } catch (Exception ignored) {}
+        executePostRequest(baseUrl, body, json -> callback.onSuccess(json.getJSONObject("data")), callback::onError);
+    }
+
+    /**
+     * Polls / finishes a verification. The result has "verify_status": "pending" or "verified"; when
+     * verified, "data" holds the account incl. the new "sip-username" / "sip-password".
+     */
+    public void verifyFinish(String token, String code, ApiCallback<JSONObject> callback) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("action", "verify_finish");
+            body.put("token", token);
+            body.put("code", code == null ? "" : code);
         } catch (Exception ignored) {}
         executePostRequest(baseUrl, body, callback::onSuccess, callback::onError);
-    }
-
-    public void requestPasswordReset(String email, ApiCallback<String> callback) {
-        JSONObject body = new JSONObject();
-        try {
-            body.put("action", "forgot_password");
-            body.put("email", email);
-        } catch (Exception ignored) {}
-        executePostRequest(baseUrl, body, json -> {
-            callback.onSuccess(json.optString("message", "Reset code sent."));
-        }, callback::onError);
-    }
-
-    public void confirmPasswordReset(String email, String code, String newPassword, ApiCallback<String> callback) {
-        JSONObject body = new JSONObject();
-        try {
-            body.put("action", "reset_password");
-            body.put("email", email);
-            body.put("code", code);
-            body.put("password", newPassword);
-        } catch (Exception ignored) {}
-        executePostRequest(baseUrl, body, json -> {
-            callback.onSuccess(json.optString("message", "Password updated."));
-        }, callback::onError);
     }
 
     // All account actions need the portal password (the server rejects requests without it). They are

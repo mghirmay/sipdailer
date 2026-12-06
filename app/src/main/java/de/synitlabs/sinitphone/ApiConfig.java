@@ -43,11 +43,18 @@ public final class ApiConfig {
         return "https://" + domain(prefs) + apiPath(prefs);
     }
 
-    public static boolean isValidPassword(String password) {
-        return password != null
-                && password.length() >= 8
-                && password.length() <= 80
-                && !password.matches(".*[\\s;\\[\\]:@/].*");
+    /**
+     * Stores an account after sign-in. Since 2.2 the server generates the secret: it is both the SIP password
+     * and the password for the account API, and the user never sees it.
+     */
+    public static void saveAccount(Context context, String apiUser, String secret, String sipUser) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putString("loginUsernamePref", apiUser)
+                .putString("loginPasswordPref", secret)
+                .putString("namePref", sipUser)
+                .putString("passPref", secret)
+                .putBoolean("enabledPref", true)
+                .apply();
     }
 
     public static void showServerSettingsDialog(Context context, Runnable onSaved) {

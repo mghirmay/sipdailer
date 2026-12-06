@@ -16,6 +16,7 @@
     <uses-feature android:name="android.hardware.wifi" android:required="true" />
 
     <application
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.SinitPhone">
@@ -44,8 +45,8 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
-            android:name=".ForgotPasswordActivity"
-            android:label="Reset Password"
+            android:name=".VerifyActivity"
+            android:label="Confirm"
             android:exported="false"
             android:parentActivityName=".LoginActivity" />
 

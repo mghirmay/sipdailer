@@ -1,6 +1,5 @@
 package de.synitlabs.sinitphone;
 
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Patterns;
@@ -17,13 +16,18 @@ import androidx.preference.PreferenceManager;
 
 import org.json.JSONObject;
 
+/**
+ * Registration without a password (2.2): phone number + e-mail (+ optional name). The number is confirmed by
+ * a free call to the verification number (or, when the server has none, by an e-mail code); the server then
+ * creates the account with a random SIP secret and sends a welcome e-mail.
+ */
 public class RegisterActivity extends AppCompatActivity {
 
-    private EditText etUsername, etEmail, etPassword, etFirstName;
+    private EditText etUsername, etEmail, etFirstName;
     private Button btnRegister;
-    private ImageButton btnServerSettings;
     private ProgressBar progressBar;
     private final MagnusApiClient apiClient = new MagnusApiClient();
+    private boolean callAvailable = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -32,17 +36,20 @@ public class RegisterActivity extends AppCompatActivity {
 
         etUsername = findViewById(R.id.reg_username);
         etEmail = findViewById(R.id.reg_email);
-        etPassword = findViewById(R.id.reg_password);
         etFirstName = findViewById(R.id.reg_firstname);
         btnRegister = findViewById(R.id.btn_register);
-        btnServerSettings = findViewById(R.id.btn_server_settings_reg);
+        ImageButton btnServerSettings = findViewById(R.id.btn_server_settings_reg);
         progressBar = findViewById(R.id.reg_progress);
         TextView tvLoginLink = findViewById(R.id.tv_login_link);
 
         updateApiUrl();
+        loadVerifyMethods();
 
         btnRegister.setOnClickListener(v -> attemptRegister());
-        btnServerSettings.setOnClickListener(v -> ApiConfig.showServerSettingsDialog(this, this::updateApiUrl));
+        btnServerSettings.setOnClickListener(v -> ApiConfig.showServerSettingsDialog(this, () -> {
+            updateApiUrl();
+            loadVerifyMethods();
+        }));
         tvLoginLink.setOnClickListener(v -> finish());
     }
 
@@ -51,10 +58,26 @@ public class RegisterActivity extends AppCompatActivity {
         apiClient.setBaseUrl(ApiConfig.apiUrl(prefs));
     }
 
+    private void loadVerifyMethods() {
+        apiClient.verifyMethods(new MagnusApiClient.ApiCallback<JSONObject>() {
+            @Override
+            public void onSuccess(JSONObject methods) {
+                callAvailable = methods.optBoolean("call", false);
+                if (!methods.optBoolean("registration", true)) {
+                    btnRegister.setEnabled(false);
+                    Toast.makeText(RegisterActivity.this, "Registration is currently not available. Please write to "
+                            + ApiConfig.SUPPORT_EMAIL, Toast.LENGTH_LONG).show();
+                }
+            }
+
+            @Override
+            public void onError(String error) {}
+        });
+    }
+
     private void attemptRegister() {
         String phone = etUsername.getText().toString().trim();
         String email = etEmail.getText().toString().trim();
-        String password = etPassword.getText().toString();
         String name = etFirstName.getText().toString().trim();
 
         if (phone.isEmpty()) {
@@ -65,48 +88,26 @@ public class RegisterActivity extends AppCompatActivity {
             Toast.makeText(this, "Please enter a valid email address", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!ApiConfig.isValidPassword(password)) {
-            Toast.makeText(this, "Password: 8-80 chars, no spaces or ; [ ] : @ /", Toast.LENGTH_LONG).show();
-            return;
-        }
 
         progressBar.setVisibility(View.VISIBLE);
         btnRegister.setEnabled(false);
-
-        apiClient.register(phone, password, name, "", email, new MagnusApiClient.ApiCallback<JSONObject>() {
+        apiClient.verifyStart(phone, callAvailable ? "call" : "email", email, name, new MagnusApiClient.ApiCallback<JSONObject>() {
             @Override
-            public void onSuccess(JSONObject result) {
+            public void onSuccess(JSONObject data) {
                 progressBar.setVisibility(View.GONE);
-                String sipUser = phone;
-                try {
-                    JSONObject data = result.optJSONObject("data");
-                    if (data != null) {
-                        sipUser = data.optString("sip-username", data.optString("accountcode", phone));
-                    }
-                } catch (Exception ignored) {}
-
-                SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(RegisterActivity.this).edit();
-                editor.putString("loginUsernamePref", sipUser);
-                editor.putString("loginPasswordPref", password);
-                editor.putString("namePref", sipUser);
-                editor.putString("passPref", password);
-                editor.putBoolean("enabledPref", true);
-                editor.apply();
-
-                Toast.makeText(RegisterActivity.this,
-                        "Account created: " + sipUser + ". Welcome email sent to " + email,
-                        Toast.LENGTH_LONG).show();
-                Intent intent = new Intent(RegisterActivity.this, MainActivity.class);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                startActivity(intent);
-                finish();
+                btnRegister.setEnabled(true);
+                if (!"register".equals(data.optString("purpose"))) {
+                    Toast.makeText(RegisterActivity.this,
+                            "This number already has an account - please confirm it to sign in.", Toast.LENGTH_LONG).show();
+                }
+                startActivity(LoginActivity.verifyIntent(RegisterActivity.this, data, phone));
             }
 
             @Override
             public void onError(String error) {
                 progressBar.setVisibility(View.GONE);
                 btnRegister.setEnabled(true);
-                Toast.makeText(RegisterActivity.this, "Registration failed: " + error, Toast.LENGTH_LONG).show();
+                Toast.makeText(RegisterActivity.this, error, Toast.LENGTH_LONG).show();
             }
         });
     }

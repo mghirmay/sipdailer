@@ -128,6 +128,7 @@ function run_agi_script($mode, array $env, array $vars)
         'db' => ['dsn' => $dsn, 'user' => getenv('SINITPHONE_TEST_USER') ?: 'root', 'pass' => getenv('SINITPHONE_TEST_PASS') ?: ''],
         'default_country_code' => '49', 'max_call_seconds' => 7200, 'min_call_seconds' => 10, 'max_concurrent_calls' => 1,
         'sounds' => ['no_rate' => 'snd-no-rate', 'no_credit' => 'snd-no-credit', 'inactive' => 'snd-inactive', 'busy_limit' => 'snd-busy'],
+        'verify' => ['number' => '+49 711 9999999', 'trunk' => 'sipgate'],
     ], true) . ';');
     $proc = proc_open([PHP_BINARY, __DIR__ . '/../agi/sinitphone.php', $mode], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes,
         null, ['SINITPHONE_CONFIG' => $cfgFile, 'SINITPHONE_LIB' => realpath(__DIR__ . '/../lib')]);
@@ -174,4 +175,19 @@ function test_agi_script_end_to_end()
     // ANSWEREDTIME missing → falls back to CDR(billsec)
     run_agi_script('bill', [], $set + ['UNIQUEID' => 'e2e.2', 'DIALSTATUS' => 'ANSWER', 'CDR(billsec)' => '60']);
     assert_eq('0.1000', $db->query("SELECT cost FROM calls WHERE uniqueid = 'e2e.2'")->fetchColumn());
+    assert_eq('0', $set['SP_HIDE_CID'], 'migrated customer shows caller ID');
+}
+
+function test_agi_verify_call()
+{
+    list($db) = router_fixture();
+    $p = new SinitPortal($db, ['verify' => ['number' => '+49 711 9999999', 'trunk' => 'sipgate']]);
+    $r = $p->startVerification(['username' => '4917000001', 'method' => 'call', 'client' => 'app'], '1.1.1.1');
+    // A call that didn't come in over the verification trunk (e.g. a customer's own SIP peer) is ignored.
+    $set = run_agi_script('verify', ['agi_extension' => 's'], ['CHANNEL(peername)' => '4917000002', 'CALLERID(num)' => '+4917000001']);
+    assert_eq('wrong_peer', $set['SP_VERIFY']);
+    assert_eq(['status' => 'pending'], $p->finishVerification($r['token'], '', '1.1.1.1'));
+    $set = run_agi_script('verify', ['agi_extension' => '1234567e0'], ['CHANNEL(peername)' => 'sipgate', 'CALLERID(num)' => '017000001']);
+    assert_eq('verified', $set['SP_VERIFY']);
+    assert_eq('verified', $p->finishVerification($r['token'], '', '1.1.1.1')['status']);
 }

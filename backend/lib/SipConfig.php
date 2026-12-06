@@ -8,11 +8,14 @@ class SinitSipConfig
 {
     /** @var PDO */ private $db;
     private $context;
+    private $verifyTrunk;
 
-    public function __construct(PDO $db, $userContext = 'sinitphone')
+    /** $verifyTrunk: name of the trunk whose incoming calls are phone-number verifications (or ''). */
+    public function __construct(PDO $db, $userContext = 'sinitphone', $verifyTrunk = '')
     {
         $this->db = $db;
         $this->context = $userContext;
+        $this->verifyTrunk = (string)$verifyTrunk;
     }
 
     /** Throws if a value could break out of its config line (newline, comment, section header). */
@@ -92,7 +95,7 @@ class SinitSipConfig
                 . ($t['fromdomain'] !== '' ? 'fromdomain=' . self::value($t['fromdomain'], 'fromdomain') . "\n" : '')
                 . ($t['secret'] !== '' ? 'secret=' . self::value($t['secret'], 'secret') . "\n" : '')
                 . "insecure=port,invite\n"
-                . "context=sinitphone-from-trunk\n"
+                . 'context=' . ($this->verifyTrunk !== '' && $t['name'] === $this->verifyTrunk ? 'sinitphone-verify' : 'sinitphone-from-trunk') . "\n"
                 . "directmedia=no\n"
                 . "qualify=yes\n"
                 . self::allowLines($t['codecs'])

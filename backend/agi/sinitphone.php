@@ -8,6 +8,8 @@
  * Called twice per call from asterisk/extensions_sinitphone.conf:
  *   AGI(sinitphone.php,route)  – before Dial: checks account, rate and credit, sets SP_* variables
  *   AGI(sinitphone.php,bill)   – in the hangup handler: records the call and deducts the cost
+ *   AGI(sinitphone.php,verify) – [sinitphone-verify]: a customer called the verification number; confirms the
+ *                                open phone-number verification for the caller ID (the call is never answered)
  */
 
 $lib = getenv('SINITPHONE_LIB') ?: '/opt/sinitphone/lib';
@@ -22,6 +24,22 @@ $agi = new SinitAgi();
 $mode = $argv[1] ?? 'route';
 
 try {
+    if ($mode === 'verify') {
+        $cfg = sinitphone_config();
+        $trunk = (string)($cfg['verify']['trunk'] ?? '');
+        $peer = (string)$agi->get('CHANNEL(peername)');
+        $caller = (string)$agi->get('CALLERID(num)');
+        // Only calls that really came in over the verification trunk count (caller ID from the phone network).
+        if ($trunk === '' || $peer !== $trunk) {
+            $agi->verbose("sinitphone verify: ignored call from peer '$peer'", 1);
+            $agi->set('SP_VERIFY', 'wrong_peer');
+        } else {
+            $result = (new SinitPortal(sinitphone_db(), $cfg))->confirmCallVerification($caller);
+            $agi->verbose("sinitphone verify $caller: $result", 2);
+            $agi->set('SP_VERIFY', $result);
+        }
+        exit(0);
+    }
     $router = new SinitCallRouter(sinitphone_db(), sinitphone_config());
     if ($mode === 'route') {
         $peer = $agi->get('CHANNEL(peername)');

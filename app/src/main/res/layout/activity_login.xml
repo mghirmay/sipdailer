@@ -29,42 +29,82 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Login"
+        android:text="Sign in"
         android:textSize="24sp"
         android:textStyle="bold"
-        android:layout_marginBottom="32dp"/>
+        android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:id="@+id/login_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Enter your phone number. No password needed."
+        android:textSize="14sp"
+        android:textColor="@color/text_secondary"
+        android:gravity="center"
+        android:layout_marginBottom="24dp"/>
 
     <EditText
         android:id="@+id/login_username"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Phone Number, Username or Email"
+        android:hint="Phone Number or Email"
         android:inputType="text"
-        android:layout_marginBottom="12dp"/>
-
-    <EditText
-        android:id="@+id/login_password"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="Password"
-        android:inputType="textPassword"
         android:layout_marginBottom="16dp"/>
 
     <Button
-        android:id="@+id/btn_login"
+        android:id="@+id/btn_verify_call"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Login"
-        android:layout_marginBottom="4dp"/>
+        android:text="Confirm by call (free)"
+        android:visibility="gone"
+        android:layout_marginBottom="8dp"/>
 
     <Button
-        android:id="@+id/btn_forgot_password"
+        android:id="@+id/btn_verify_email"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Send code by e-mail"
+        android:layout_marginBottom="8dp"/>
+
+    <Button
+        android:id="@+id/btn_password_toggle"
         style="@style/Widget.MaterialComponents.Button.TextButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Forgot Password?"
-        android:textColor="@color/primary"
-        android:layout_marginBottom="12dp"/>
+        android:text="Sign in with password (older accounts)"
+        android:textAllCaps="false"
+        android:textColor="@color/text_secondary"/>
+
+    <LinearLayout
+        android:id="@+id/login_password_group"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/login_password"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Password"
+            android:inputType="textPassword"
+            android:layout_marginBottom="8dp"/>
+
+        <Button
+            android:id="@+id/btn_login"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Login with password"
+            android:layout_marginBottom="8dp"/>
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/login_progress"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        android:layout_marginTop="8dp"/>
 
     <TextView
         android:layout_width="wrap_content"
@@ -72,7 +112,7 @@
         android:text="New to sinitPHONE?"
         android:textColor="@color/text_secondary"
         android:textSize="13sp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="16dp"
         android:layout_marginBottom="8dp"/>
 
     <Button
@@ -92,13 +132,6 @@
         android:backgroundTint="@android:color/transparent"
         android:textColor="@color/text_secondary"
         style="@style/Widget.MaterialComponents.Button.TextButton"
-        android:layout_marginTop="16dp"/>
-
-    <ProgressBar
-        android:id="@+id/login_progress"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
         android:layout_marginTop="16dp"/>
 
 </LinearLayout>

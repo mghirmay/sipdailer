@@ -29,7 +29,7 @@ class SinitCallRouter
         $vars = ['SP_RESULT' => '', 'SP_SIP' => (string)$peer, 'SP_DIALED' => (string)$dialed,
             'SP_STARTED' => (string)time(), 'SP_MAX_CONCURRENT' => (string)(int)$this->cfg['max_concurrent_calls']];
 
-        $st = $this->db->prepare('SELECT s.user_id, s.active AS sip_active, u.active AS user_active, u.credit
+        $st = $this->db->prepare('SELECT s.user_id, s.active AS sip_active, u.active AS user_active, u.credit, u.phone_verified
             FROM sip_accounts s JOIN users u ON u.id = s.user_id WHERE s.name = ?');
         $st->execute([(string)$peer]);
         $acct = $st->fetch();
@@ -38,6 +38,8 @@ class SinitCallRouter
             return $vars;
         }
         $vars['SP_USER_ID'] = (string)$acct['user_id'];
+        // Number not confirmed by call: don't present it as caller ID.
+        $vars['SP_HIDE_CID'] = (int)$acct['phone_verified'] ? '0' : '1';
         if (!(int)$acct['sip_active'] || !(int)$acct['user_active']) {
             $vars['SP_RESULT'] = 'inactive';
             return $vars;

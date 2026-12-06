@@ -37,7 +37,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Register with your phone number and email to start calling"
+        android:text="No password needed: enter your phone number and e-mail, then confirm your number with a free call."
         android:textSize="14sp"
         android:textColor="@color/text_secondary"
         android:gravity="center"
@@ -55,17 +55,10 @@
         android:id="@+id/reg_email"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Email Address (for welcome guide &amp; password reset)"
+        android:hint="Email Address (for welcome guide &amp; sign-in codes)"
         android:inputType="textEmailAddress"
         android:layout_marginBottom="12dp"/>
 
-    <EditText
-        android:id="@+id/reg_password"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="Password (min. 8 chars, no spaces)"
-        android:inputType="textPassword"
-        android:layout_marginBottom="12dp"/>
 
     <EditText
         android:id="@+id/reg_firstname"
@@ -79,7 +72,7 @@
         android:id="@+id/btn_register"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Create Account"
+        android:text="Continue"
         android:backgroundTint="@color/secondary"
         android:textColor="@android:color/white"
         android:layout_marginBottom="16dp"/>

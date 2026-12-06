@@ -6,11 +6,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An Android SIP/VoIP dialer app ("sinitPHONE") built on the Linphone SDK, targeting the `synitlabs.de` SIP
 server, with an optional web-portal login/billing layer (`webAPI/` + `backend/`). Package/namespace:
-`de.synitlabs.sinitphone`, minSdk 26, targetSdk 34, versionCode 3 (2.1).
+`de.synitlabs.sinitphone`, minSdk 26, targetSdk 34, versionCode 4 (2.2).
 
 ## Build & Deploy
 
-Standard Gradle project. No tests, no CI/CD.
+Standard Gradle project, no CI/CD. There is no `gradlew` script in the repo (only
+`gradle/wrapper/gradle-wrapper.properties`, Gradle 8.13): use Android Studio or a local Gradle 8.13. Backend tests:
+`cd backend && php tests/run.php` (database tests need `SINITPHONE_TEST_DSN`, see `backend/README.md`).
 
 ```bash
 # Build debug APK
@@ -59,15 +61,17 @@ Source is under `app/src/main/java/de/synitlabs/sinitphone/` (single package, no
   `countryCodePref`, `reconnectPref` (forces re-registration), `logoutPref` (clears SIP credentials and
   routes to `LoginActivity`).
 
-- **`LoginActivity.java` / `RegisterActivity.java`** — Web-portal account login/signup via
-  `MagnusApiClient`. Login is skippable (`btnSkip`) — the app works purely as a SIP dialer without an
-  account. On successful login, the returned `sip-username` plus the locally-entered password are stored
-  as both the MagnusBilling login credentials and the SIP account credentials (`namePref`/`passPref`),
-  since the server does not echo the password back.
+- **`LoginActivity.java` / `RegisterActivity.java` / `VerifyActivity.java`** — passwordless sign-in/signup
+  (2.2): phone number (+ e-mail for new accounts) → `verify_start` → `VerifyActivity` either shows the
+  verification number to call (polls `verify_finish` every 3 s) or takes the 6-digit e-mail code. On success
+  the server returns a fresh random SIP secret; `ApiConfig.saveAccount()` stores it as both the API password
+  (`loginPasswordPref`) and the SIP password (`passPref`). Signing in on a new device rotates the secret.
+  Password login remains behind "Sign in with password (older accounts)". Login is skippable (`btnSkip`).
+  `allowBackup=false` so the secret never moves to another device via Android backup.
 
 - **`MagnusApiClient.java`** — Thin OkHttp wrapper around `https://<domainPref><apiPathPref>`
   (`/webAPI/api.php` on the server; `/webAPI/magnusbillingApi.php` stays an alias). Actions: `login`,
-  `register`, `balance`, `call` (history), `user_info`.
+  `verify_methods`, `verify_start`, `verify_finish`, `balance`, `call` (history), `user_info`.
 
 - **`HistoryFragment.java`** — Call history tab; fetches via `MagnusApiClient.getCallHistory()` and renders
   with a `SwipeRefreshLayout` + `RecyclerView`.
@@ -90,8 +94,11 @@ hands off to `ActiveCallActivity` once answered.
 PHP 7.4 backend on the `sinitphone` MySQL database (replacing MagnusBilling; see `backend/README.md` and
 `../Documentation/magnusbilling-replacement-plan.md`):
 - `webAPI/api.php` — implements `login`, `user_info`, `call` (history), `balance`, `manual_refill` (records
-  pending request), and `register` (gated behind `allow_registration` in `/etc/sinitphone/config.php`,
-  €0 start credit, IP rate-limited).
+  pending request; all accept username+password or a portal `session`), and the passwordless flow
+  `verify_methods`/`verify_start`/`verify_finish`/`logout` (registration gated behind `allow_registration`,
+  €0 start credit, rate-limited per IP and number). Phone numbers are confirmed by a free call to the
+  verification number (`[sinitphone-verify]` + `AGI(sinitphone.php,verify)`), sign-in codes and the welcome
+  mail go out via PHP `mail()` → msmtp/Gmail. See `backend/README.md` "Passwordless sign-in".
 - `webAPI/magnusbillingApi.php` — alias of `api.php` for older installed apps.
 - `webAPI/admin/index.php` — admin UI (customers, SIP accounts, top-ups, rates, calls).
 - `webAPI/login.php` — standalone Bootstrap-based web portal (separate from the Android login flow).

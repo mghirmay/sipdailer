@@ -6,10 +6,9 @@
  */
 class SinitPortal
 {
-    private const REGISTER_ATTEMPT_USER = '__register__';
-    private const RESET_REQUEST_ATTEMPT_USER = '__pwreset__';
-    private const RESET_CONFIRM_ATTEMPT_USER = '__pwconfirm__';
-    private const RESET_CODE_MAX_GUESSES = 5;
+    private const VERIFY_ATTEMPT_USER = '__verify__';
+    private const CODE_ATTEMPT_USER = '__code__';
+    private const CODE_MAX_GUESSES = 5;
 
     /** @var PDO */ private $db;
     private $cfg;
@@ -21,27 +20,22 @@ class SinitPortal
             'default_country_code' => '49',
             'login_max_attempts' => 8,
             'login_window_seconds' => 900,
-            'register_max_attempts' => 5,
-            'register_window_seconds' => 3600,
             'allow_registration' => false,
             'min_refill' => 25,
             'max_refill' => 500,
-            'mail_from' => 'sinitPHONE <noreply@synitlabs.de>',
+            'mail_from' => 'sinitPHONE <synitlab@gmail.com>',
             'support_email' => 'synitlab@gmail.com',
             'portal_url' => 'https://synitlabs.de/webAPI/login.php',
-            'reset_code_ttl_seconds' => 1800,
-            'reset_max_attempts' => 5,
-            'reset_window_seconds' => 3600,
+            'verify' => [],
+            'portal_session_seconds' => 43200,
         ];
-    }
-
-    public static function validatePassword($password)
-    {
-        $password = (string)$password;
-        if (strlen($password) < 8 || strlen($password) > 80 || preg_match('/[\s;\[\]:@\/]/', $password)) {
-            throw new InvalidArgumentException('Password: 8-80 characters, no spaces or ; [ ] : @ /');
-        }
-        return $password;
+        $this->cfg['verify'] = (array)$this->cfg['verify'] + [
+            'number' => '',             // number customers call to confirm their phone number ('' = off)
+            'trunk' => 'sipgate',       // chan_sip peer the verification calls arrive on
+            'ttl_seconds' => 600,       // how long a started verification (call or e-mail code) is valid
+            'max_attempts' => 5,        // verifications started per IP and per phone number/e-mail ...
+            'window_seconds' => 3600,   // ... within this window
+        ];
     }
 
     public static function validateEmail($email, $required = true)
@@ -207,192 +201,332 @@ class SinitPortal
         return (int)$this->db->lastInsertId();
     }
 
-    /**
-     * Self-registration from the app (behind allow_registration). Starts with EUR 0 credit and is
-     * rate-limited per IP. Creates both the customer row and an active SIP account with the same secret
-     * (LoginActivity reuses the portal password for SIP registration), and sends a welcome e-mail.
-     */
-    public function register(array $in, $ip)
+    /** What the app/portal can offer: call verification needs a configured verification number. */
+    public function verifyMethods()
     {
-        if (empty($this->cfg['allow_registration'])) {
-            throw new InvalidArgumentException('Registration is not available. Please contact support.');
-        }
-        $this->consumeRateLimit(
-            self::REGISTER_ATTEMPT_USER,
-            $ip,
-            $this->cfg['register_max_attempts'],
-            $this->cfg['register_window_seconds'],
-            'Too many registration attempts, try again later'
-        );
+        $number = trim((string)$this->cfg['verify']['number']);
+        return [
+            'call' => $number !== '',
+            'verify_number' => $number,
+            'email' => true,
+            'registration' => !empty($this->cfg['allow_registration']),
+        ];
+    }
 
-        $username = SinitBilling::normalizeNumber($in['username'] ?? '', $this->cfg['default_country_code']);
-        if ($username === null || strlen($username) > 64) {
-            throw new InvalidArgumentException('Please enter a valid phone number (e.g. 491781234567)');
+    private static function cleanName($v, $max, $what)
+    {
+        $v = trim((string)$v);
+        if (strlen($v) > $max || preg_match('/[\x00-\x1f;\[\]]/', $v)) {
+            throw new InvalidArgumentException("Invalid $what");
         }
-        $password = self::validatePassword($in['password'] ?? '');
-        $clean = static function ($v, $max, $what) {
-            $v = trim((string)$v);
-            if (strlen($v) > $max || preg_match('/[\x00-\x1f]/', $v)) {
-                throw new InvalidArgumentException("Invalid $what");
+        return $v;
+    }
+
+    private static function tokenHash($token)
+    {
+        return hash('sha256', (string)$token);
+    }
+
+    /** Random SIP secret, also the app's API password; only the app (and Asterisk) ever see it. */
+    public static function newSecret()
+    {
+        return bin2hex(random_bytes(12));
+    }
+
+    public static function maskEmail($email)
+    {
+        $parts = explode('@', (string)$email, 2);
+        if (count($parts) !== 2) {
+            return '';
+        }
+        $local = $parts[0];
+        $shown = strlen($local) <= 2 ? substr($local, 0, 1) : substr($local, 0, 2);
+        return $shown . str_repeat('*', max(1, strlen($local) - strlen($shown))) . '@' . $parts[1];
+    }
+
+    private function findUserForLogin($identifier)
+    {
+        $identifier = trim((string)$identifier);
+        if ($identifier === '') {
+            return null;
+        }
+        $norm = SinitBilling::normalizeNumber($identifier, $this->cfg['default_country_code']);
+        $st = $this->db->prepare('SELECT * FROM users WHERE username = ? OR (? IS NOT NULL AND username = ?)
+            OR (email <> \'\' AND LOWER(email) = LOWER(?)) ORDER BY username = ? DESC LIMIT 1');
+        $st->execute([$identifier, $norm, $norm, $identifier, $identifier]);
+        return $st->fetch() ?: null;
+    }
+
+    /**
+     * Starts a phone-number (call) or e-mail (code) verification, for a new account or to sign in to an
+     * existing one. No passwords: after verification the app gets a fresh random SIP secret, the portal a session.
+     *
+     * $in: username (phone number; for sign-in also the e-mail), method (call|email), client (app|portal),
+     *      and for a new account email (required), firstname, lastname.
+     * Returns token (keep it secret, it is needed to finish), purpose (register|login), method,
+     * verify_number (call), email_hint (email), expires_in.
+     */
+    public function startVerification(array $in, $ip)
+    {
+        $method = (string)($in['method'] ?? 'call');
+        $client = (string)($in['client'] ?? 'app');
+        if (!in_array($method, ['call', 'email'], true) || !in_array($client, ['app', 'portal'], true)) {
+            throw new InvalidArgumentException('Invalid verification request');
+        }
+        $methods = $this->verifyMethods();
+        if ($method === 'call' && !$methods['call']) {
+            throw new InvalidArgumentException('Verification by call is not available, please use e-mail.');
+        }
+        $support = $this->cfg['support_email'];
+        $identifier = trim((string)($in['username'] ?? ''));
+        $user = $this->findUserForLogin($identifier);
+        $norm = SinitBilling::normalizeNumber($identifier, $this->cfg['default_country_code']);
+        $v = $this->cfg['verify'];
+
+        $this->consumeRateLimit(self::VERIFY_ATTEMPT_USER, $ip, $v['max_attempts'] * 2, $v['window_seconds'],
+            'Too many attempts, please try again later.');
+        $this->consumeRateLimit(self::VERIFY_ATTEMPT_USER . ':' . sha1(strtolower($user ? $user['username'] : ($norm ?? $identifier))),
+            'any', $v['max_attempts'], $v['window_seconds'], "Too many attempts for this number, please try again later or write to $support.");
+
+        $email = '';
+        $firstname = '';
+        $lastname = '';
+        if ($user) {
+            if (!(int)$user['active']) {
+                throw new InvalidArgumentException("This account is disabled. Please write an e-mail to $support.");
             }
-            return $v;
-        };
-        $firstname = $clean($in['firstname'] ?? '', 100, 'first name');
-        $lastname = $clean($in['lastname'] ?? '', 100, 'last name');
-        $email = self::validateEmail($in['email'] ?? '', true);
-        $callerid = trim($firstname . ' ' . $lastname);
+            $purpose = 'login';
+            if ($method === 'call' && ($norm === null || $user['username'] !== $norm)) {
+                throw new InvalidArgumentException('Please enter your phone number to verify by call, or use e-mail.');
+            }
+            if ($method === 'email' && trim((string)$user['email']) === '') {
+                throw new InvalidArgumentException("There is no e-mail address on this account. Please verify by call or write an e-mail to $support.");
+            }
+            $username = $user['username'];
+            $email = $user['email'];
+        } else {
+            if (!$methods['registration']) {
+                throw new InvalidArgumentException("Unknown number. Registration is not available, please write an e-mail to $support.");
+            }
+            if ($norm === null || strlen($norm) > 64) {
+                throw new InvalidArgumentException('Please enter a valid phone number (e.g. 491781234567)');
+            }
+            // New accounts confirm the phone number by call whenever that is set up.
+            if ($method === 'email' && $methods['call']) {
+                throw new InvalidArgumentException('Please confirm your phone number by call.');
+            }
+            $purpose = 'register';
+            $username = $norm;
+            $email = self::validateEmail($in['email'] ?? '', true);
+            $dupe = $this->db->prepare('SELECT id FROM users WHERE email <> \'\' AND LOWER(email) = LOWER(?)');
+            $dupe->execute([$email]);
+            if ($dupe->fetchColumn()) {
+                throw new InvalidArgumentException("This e-mail address is already used by another account. Please sign in or write to $support.");
+            }
+            $firstname = self::cleanName($in['firstname'] ?? '', 100, 'first name');
+            $lastname = self::cleanName($in['lastname'] ?? '', 100, 'last name');
+        }
+
+        $token = bin2hex(random_bytes(16));
+        $code = $method === 'email' ? sprintf('%06d', random_int(0, 999999)) : '';
+        $ttl = max(60, (int)$v['ttl_seconds']);
+        $this->db->prepare('DELETE FROM verifications WHERE expires_at < NOW() - INTERVAL 1 DAY')->execute();
+        $this->db->prepare('INSERT INTO verifications (token_hash, client, method, purpose, username, user_id, email,
+              firstname, lastname, code_hash, expires_at, ip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?)')
+            ->execute([self::tokenHash($token), $client, $method, $purpose, $username, $user ? (int)$user['id'] : null,
+                $email, $firstname, $lastname, $code !== '' ? SinitPasswords::hash($code) : '', $ttl, substr((string)$ip, 0, 45)]);
+        $id = (int)$this->db->lastInsertId();
+
+        if ($method === 'email') {
+            $mail = $this->buildCodeEmail($firstname !== '' ? $firstname : ($user['firstname'] ?? ''), $username, $code, $ttl);
+            if (!$this->sendMail($email, $mail['subject'], $mail['body'])) {
+                $this->db->prepare('DELETE FROM verifications WHERE id = ?')->execute([$id]);
+                throw new SinitMailFailed("Could not send the e-mail. Please try again later or write to $support.");
+            }
+        }
+        return [
+            'token' => $token,
+            'purpose' => $purpose,
+            'method' => $method,
+            'verify_number' => $method === 'call' ? $methods['verify_number'] : '',
+            'email_hint' => $method === 'email' ? self::maskEmail($email) : '',
+            'expires_in' => $ttl,
+        ];
+    }
+
+    /**
+     * Called by the AGI when someone calls the verification number. Confirms the open call verification for
+     * that caller ID. Only when exactly one is open, so a second (attacker's) verification for the same number
+     * never gets confirmed by the owner's call. Returns verified | none | ambiguous | invalid.
+     */
+    public function confirmCallVerification($callerNumber)
+    {
+        $norm = SinitBilling::normalizeNumber((string)$callerNumber, $this->cfg['default_country_code']);
+        if ($norm === null) {
+            return 'invalid';
+        }
+        $st = $this->db->prepare('SELECT id FROM verifications WHERE method = \'call\' AND username = ?
+            AND verified_at IS NULL AND expires_at > NOW() LIMIT 2');
+        $st->execute([$norm]);
+        $ids = $st->fetchAll(PDO::FETCH_COLUMN);
+        if (count($ids) === 0) {
+            return 'none';
+        }
+        if (count($ids) > 1) {
+            return 'ambiguous';
+        }
+        $this->db->prepare('UPDATE verifications SET verified_at = NOW() WHERE id = ?')->execute([(int)$ids[0]]);
+        return 'verified';
+    }
+
+    /**
+     * Finishes a verification (the app polls this while the customer calls). Returns
+     *   ['status' => 'pending'] while waiting for the call / when no code was given, or
+     *   ['status' => 'verified', 'purpose', 'user', 'session' (portal), 'sip_changed' (bool)].
+     * The token is single use: on success the verification is deleted.
+     */
+    public function finishVerification($token, $code, $ip)
+    {
+        $support = $this->cfg['support_email'];
+        $st = $this->db->prepare('SELECT *, (expires_at > NOW()) AS valid_time FROM verifications WHERE token_hash = ?');
+        $st->execute([self::tokenHash($token)]);
+        $ver = $st->fetch();
+        if (!$ver || !(int)$ver['valid_time']) {
+            throw new InvalidArgumentException('This verification has expired. Please start again.');
+        }
+        if ($ver['method'] === 'email') {
+            $code = trim((string)$code);
+            if ($code === '') {
+                return ['status' => 'pending'];
+            }
+            $this->consumeRateLimit(self::CODE_ATTEMPT_USER, $ip, self::CODE_MAX_GUESSES * 4, $this->cfg['verify']['window_seconds'],
+                "Too many attempts, please try again later or write to $support.");
+            if (!preg_match('/^\d{6}$/', $code) || !password_verify($code, $ver['code_hash'])) {
+                $attempts = (int)$ver['attempts'] + 1;
+                if ($attempts >= self::CODE_MAX_GUESSES) {
+                    $this->db->prepare('DELETE FROM verifications WHERE id = ?')->execute([(int)$ver['id']]);
+                    throw new InvalidArgumentException('Too many wrong codes. Please start again.');
+                }
+                $this->db->prepare('UPDATE verifications SET attempts = ? WHERE id = ?')->execute([$attempts, (int)$ver['id']]);
+                throw new InvalidArgumentException('Wrong code. Please check the e-mail and try again.');
+            }
+        } elseif ($ver['verified_at'] === null) {
+            return ['status' => 'pending'];
+        }
+
+        $phoneVerified = $ver['method'] === 'call';
+        $sipChanged = false;
+        $session = null;
+        $this->db->beginTransaction();
+        try {
+            $del = $this->db->prepare('DELETE FROM verifications WHERE id = ?');
+            $del->execute([(int)$ver['id']]);
+            if ($del->rowCount() !== 1) {
+                throw new InvalidArgumentException('This verification was already used. Please start again.');
+            }
+            if ($ver['purpose'] === 'register') {
+                $userId = $this->createAccount($ver, $phoneVerified);
+                $sipChanged = true;
+            } else {
+                $userId = (int)$ver['user_id'];
+                if ($phoneVerified) {
+                    $this->db->prepare('UPDATE users SET phone_verified = 1 WHERE id = ?')->execute([$userId]);
+                }
+                if ($ver['client'] === 'app') {
+                    // New device / reinstall: a fresh secret, so a lost or old device stops working.
+                    $this->rotateSecret($userId);
+                    $sipChanged = true;
+                }
+            }
+            if ($ver['client'] === 'portal') {
+                $session = $this->createPortalSession($userId);
+            }
+            $this->db->commit();
+        } catch (Exception $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        $user = $this->userById($userId);
+        if ($ver['purpose'] === 'register') {
+            $mail = $this->buildWelcomeEmail($user);
+            if (!$this->sendMail($user['email'], $mail['subject'], $mail['body'])) {
+                error_log('sinitphone welcome email failed for user ' . $user['username']);
+            }
+        }
+        return ['status' => 'verified', 'purpose' => $ver['purpose'], 'user' => $user, 'session' => $session, 'sip_changed' => $sipChanged];
+    }
+
+    private function userById($id)
+    {
+        $st = $this->db->prepare('SELECT * FROM users WHERE id = ?');
+        $st->execute([(int)$id]);
+        return $st->fetch() ?: null;
+    }
+
+    /** Creates customer + SIP account (EUR 0 credit) from a finished registration. Runs inside a transaction. */
+    private function createAccount(array $ver, $phoneVerified)
+    {
+        $username = $ver['username'];
+        $dupeUser = $this->db->prepare('SELECT id FROM users WHERE username = ? OR (email <> \'\' AND LOWER(email) = LOWER(?))');
+        $dupeUser->execute([$username, $ver['email']]);
+        $dupeSip = $this->db->prepare('SELECT id FROM sip_accounts WHERE name = ?');
+        $dupeSip->execute([$username]);
+        if ($dupeUser->fetchColumn() || $dupeSip->fetchColumn()) {
+            throw new InvalidArgumentException('This number or e-mail address is already registered. Please sign in.');
+        }
+        $callerid = trim($ver['firstname'] . ' ' . $ver['lastname']);
         if ($callerid === '') {
             $callerid = $username;
         }
         SinitSipConfig::value($callerid, 'caller ID');
-
-        $this->db->beginTransaction();
-        try {
-            $dupeUser = $this->db->prepare('SELECT id FROM users WHERE username = ? OR (email <> \'\' AND LOWER(email) = LOWER(?))');
-            $dupeUser->execute([$username, $email]);
-            if ($dupeUser->fetchColumn()) {
-                throw new InvalidArgumentException('Username or e-mail already exists');
-            }
-            $dupeSip = $this->db->prepare('SELECT id FROM sip_accounts WHERE name = ?');
-            $dupeSip->execute([$username]);
-            if ($dupeSip->fetchColumn()) {
-                throw new InvalidArgumentException('Username already exists');
-            }
-            $this->db->prepare('INSERT INTO users (username, firstname, lastname, email, credit, active, is_admin, password_hash, password_source)
-                VALUES (?, ?, ?, ?, 0, 1, 0, ?, \'local\')')
-                ->execute([$username, $firstname, $lastname, $email, SinitPasswords::hash($password)]);
-            $userId = (int)$this->db->lastInsertId();
-            $this->db->prepare('INSERT INTO sip_accounts (user_id, name, secret, callerid, codecs, active)
-                VALUES (?, ?, ?, ?, \'gsm,alaw,ulaw\', 1)')
-                ->execute([$userId, $username, $password, $callerid]);
-            $this->db->commit();
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
-        $row = $this->db->prepare('SELECT * FROM users WHERE id = ?');
-        $row->execute([$userId]);
-        $user = $row->fetch();
-
-        $mail = $this->buildWelcomeEmail($user);
-        if (!$this->sendMail($user['email'], $mail['subject'], $mail['body'])) {
-            error_log('sinitphone welcome email failed for user ' . $user['username']);
-        }
-        return $user;
+        $secret = self::newSecret();
+        $this->db->prepare('INSERT INTO users (username, firstname, lastname, email, credit, active, is_admin, password_hash,
+              password_source, phone_verified)
+            VALUES (?, ?, ?, ?, 0, 1, 0, ?, \'local\', ?)')
+            ->execute([$username, $ver['firstname'], $ver['lastname'], $ver['email'], SinitPasswords::hash($secret), $phoneVerified ? 1 : 0]);
+        $userId = (int)$this->db->lastInsertId();
+        $this->db->prepare('INSERT INTO sip_accounts (user_id, name, secret, callerid, codecs, active)
+            VALUES (?, ?, ?, ?, \'gsm,alaw,ulaw\', 1)')
+            ->execute([$userId, $username, $secret, $callerid]);
+        return $userId;
     }
 
-    /**
-     * Generates and emails a 6-digit password reset code when a unique active account matches $email.
-     * Never reveals whether an email exists; accounts without an email are instructed to contact support_email.
-     */
-    public function requestPasswordReset($email, $ip)
+    /** New random secret for the user's SIP account and app login. Runs inside a transaction. */
+    private function rotateSecret($userId)
     {
-        $email = self::validateEmail($email, true);
-        $support = $this->cfg['support_email'];
-        $this->consumeRateLimit(
-            self::RESET_REQUEST_ATTEMPT_USER,
-            $ip,
-            $this->cfg['reset_max_attempts'],
-            $this->cfg['reset_window_seconds'],
-            "Too many password reset requests, try again later or write to $support."
-        );
-        $this->consumeRateLimit(
-            self::RESET_REQUEST_ATTEMPT_USER . ':' . sha1(strtolower($email)),
-            'email',
-            $this->cfg['reset_max_attempts'],
-            $this->cfg['reset_window_seconds'],
-            "Too many password reset requests for this e-mail, try again later or write to $support."
-        );
-
-        $genericMessage = "If an active account with this e-mail address exists, a password reset code has been sent. Otherwise, please write an e-mail to $support.";
-        $st = $this->db->prepare('SELECT * FROM users WHERE active = 1 AND email <> \'\' AND LOWER(email) = LOWER(?) LIMIT 2');
-        $st->execute([$email]);
-        $matches = $st->fetchAll();
-        if (count($matches) !== 1) {
-            if (count($matches) > 1) {
-                error_log("sinitphone pwreset: multiple active users share email $email");
-            }
-            return ['sent' => false, 'message' => $genericMessage];
-        }
-        $user = $matches[0];
-        $code = sprintf('%06d', random_int(0, 999999));
-        $ttl = max(60, (int)$this->cfg['reset_code_ttl_seconds']);
-        $this->db->prepare('INSERT INTO password_resets (user_id, code_hash, attempts, expires_at, created_at)
-            VALUES (?, ?, 0, DATE_ADD(NOW(), INTERVAL ? SECOND), NOW())
-            ON DUPLICATE KEY UPDATE code_hash = VALUES(code_hash), attempts = 0, expires_at = VALUES(expires_at), created_at = NOW()')
-            ->execute([(int)$user['id'], SinitPasswords::hash($code), $ttl]);
-
-        $mail = $this->buildPasswordResetEmail($user, $code);
-        if (!$this->sendMail($user['email'], $mail['subject'], $mail['body'])) {
-            $this->db->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([(int)$user['id']]);
-            throw new RuntimeException("Could not send reset e-mail. Please write an e-mail to $support.");
-        }
-        return ['sent' => true, 'message' => $genericMessage];
+        $secret = self::newSecret();
+        $this->db->prepare('UPDATE users SET password_hash = ?, password_source = \'local\' WHERE id = ?')
+            ->execute([SinitPasswords::hash($secret), (int)$userId]);
+        $this->db->prepare('UPDATE sip_accounts SET secret = ? WHERE user_id = ?')->execute([$secret, (int)$userId]);
+        return $secret;
     }
 
-    /**
-     * Verifies a 6-digit reset code and updates both the portal password and SIP account secret.
-     * The caller should reload Asterisk SIP config afterwards.
-     */
-    public function resetPassword($email, $code, $newPassword, $ip)
+    public function createPortalSession($userId)
     {
-        $email = self::validateEmail($email, true);
-        $code = trim((string)$code);
-        if (!preg_match('/^\d{6}$/', $code)) {
-            throw new InvalidArgumentException('Please enter the 6-digit reset code from your e-mail');
-        }
-        $newPassword = self::validatePassword($newPassword);
-        $support = $this->cfg['support_email'];
+        $token = bin2hex(random_bytes(24));
+        $this->db->prepare('DELETE FROM portal_sessions WHERE expires_at < NOW()')->execute();
+        $this->db->prepare('INSERT INTO portal_sessions (token_hash, user_id, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))')
+            ->execute([self::tokenHash($token), (int)$userId, max(300, (int)$this->cfg['portal_session_seconds'])]);
+        return $token;
+    }
 
-        $this->consumeRateLimit(
-            self::RESET_CONFIRM_ATTEMPT_USER,
-            $ip,
-            (int)$this->cfg['reset_max_attempts'] * 2,
-            $this->cfg['reset_window_seconds'],
-            "Too many reset attempts, try again later or write to $support."
-        );
+    /** The active user of a portal session, or null. */
+    public function sessionUser($token)
+    {
+        $token = (string)$token;
+        if (!preg_match('/^[0-9a-f]{48}$/', $token)) {
+            return null;
+        }
+        $st = $this->db->prepare('SELECT u.* FROM portal_sessions s JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.active = 1');
+        $st->execute([self::tokenHash($token)]);
+        return $st->fetch() ?: null;
+    }
 
-        $st = $this->db->prepare('SELECT u.id, u.username, r.code_hash, r.attempts, (r.expires_at > NOW()) AS valid_time
-            FROM users u
-            JOIN password_resets r ON r.user_id = u.id
-            WHERE u.active = 1 AND u.email <> \'\' AND LOWER(u.email) = LOWER(?)
-            LIMIT 2');
-        $st->execute([$email]);
-        $rows = $st->fetchAll();
-        if (count($rows) !== 1) {
-            throw new InvalidArgumentException("Invalid or expired reset code. Please request a new code or write to $support.");
-        }
-        $row = $rows[0];
-        if (!(int)$row['valid_time']) {
-            $this->db->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([(int)$row['id']]);
-            throw new InvalidArgumentException("Reset code has expired. Please request a new code or write to $support.");
-        }
-        if (!password_verify($code, $row['code_hash'])) {
-            $attempts = (int)$row['attempts'] + 1;
-            if ($attempts >= self::RESET_CODE_MAX_GUESSES) {
-                $this->db->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([(int)$row['id']]);
-                throw new InvalidArgumentException("Too many wrong codes. Please request a new code or write to $support.");
-            }
-            $this->db->prepare('UPDATE password_resets SET attempts = ? WHERE user_id = ?')->execute([$attempts, (int)$row['id']]);
-            throw new InvalidArgumentException("Invalid reset code. Please check your e-mail or write to $support.");
-        }
-
-        $this->db->beginTransaction();
-        try {
-            $this->db->prepare('UPDATE users SET password_hash = ?, password_source = \'local\' WHERE id = ?')
-                ->execute([SinitPasswords::hash($newPassword), (int)$row['id']]);
-            $this->db->prepare('UPDATE sip_accounts SET secret = ? WHERE user_id = ?')
-                ->execute([$newPassword, (int)$row['id']]);
-            $this->db->prepare('DELETE FROM password_resets WHERE user_id = ?')
-                ->execute([(int)$row['id']]);
-            $this->db->prepare('DELETE FROM login_attempts WHERE ip = ? AND (username = ? OR LOWER(username) = LOWER(?))')
-                ->execute([(string)$ip, $row['username'], $email]);
-            $this->db->commit();
-        } catch (Exception $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
-        return $row['username'];
+    public function endPortalSession($token)
+    {
+        $this->db->prepare('DELETE FROM portal_sessions WHERE token_hash = ?')->execute([self::tokenHash((string)$token)]);
     }
 
     public function buildWelcomeEmail(array $user)
@@ -405,14 +539,14 @@ class SinitPortal
 
         $body = "$greeting\n\n"
             . "Welcome to sinitPHONE! Your account has been created.\n\n"
-            . "Account details:\n"
-            . "- Phone Number / Username: $username\n"
-            . "- SIP Server: synitlabs.de\n\n"
+            . "Your phone number / account: $username\n\n"
             . "Quick Start Guide:\n"
-            . "1. Sign in to the sinitPHONE app with your phone number (or e-mail) and password.\n"
-            . "2. Open the User Portal to view your SIP details, call history, and top up your credit via PayPal:\n"
+            . "1. The sinitPHONE app is ready to use - no password needed. Just dial a number.\n"
+            . "2. Top up your credit and see your call history in the User Portal:\n"
             . "   $portalUrl\n"
-            . "3. Forgot your password? You can reset it in the app or User Portal using this e-mail address.\n\n"
+            . "   Sign in there with your phone number or this e-mail address; you get a one-time code by e-mail.\n"
+            . "3. New phone or reinstalled the app? Sign in again with your phone number - you confirm it with a\n"
+            . "   short call or a code sent to this e-mail address.\n\n"
             . "Need help or have questions? Write an e-mail to $support.\n\n"
             . "Best regards,\n"
             . "sinitPHONE / SynitLab\n";
@@ -420,25 +554,21 @@ class SinitPortal
         return ['subject' => 'Welcome to sinitPHONE', 'body' => $body];
     }
 
-    public function buildPasswordResetEmail(array $user, $code)
+    public function buildCodeEmail($firstname, $username, $code, $ttlSeconds)
     {
-        $name = trim((string)($user['firstname'] ?? ''));
+        $name = trim((string)$firstname);
         $greeting = $name !== '' ? "Hello $name," : 'Hello,';
-        $portalUrl = $this->cfg['portal_url'];
         $support = $this->cfg['support_email'];
-        $username = (string)($user['username'] ?? '');
-        $minutes = max(1, (int)round(((int)$this->cfg['reset_code_ttl_seconds']) / 60));
+        $minutes = max(1, (int)round(((int)$ttlSeconds) / 60));
 
         $body = "$greeting\n\n"
-            . "We received a request to reset the password for your sinitPHONE account ($username).\n\n"
-            . "Your password reset code: $code\n"
-            . "This code is valid for $minutes minutes.\n\n"
-            . "Enter this code together with your new password in the sinitPHONE app (\"Forgot Password?\") or in the User Portal:\n"
-            . "$portalUrl\n\n"
-            . "If you did not request a password reset, you can safely ignore this e-mail.\n"
-            . "If you need help or do not have access to your account, please write an e-mail to $support.\n";
+            . "Your sinitPHONE code: $code\n\n"
+            . "Enter it in the sinitPHONE app or the User Portal to sign in ($username).\n"
+            . "The code is valid for $minutes minutes.\n\n"
+            . "If you did not request this code, you can ignore this e-mail.\n"
+            . "Need help? Write an e-mail to $support.\n";
 
-        return ['subject' => 'sinitPHONE Password Reset', 'body' => $body];
+        return ['subject' => "sinitPHONE code: $code", 'body' => $body];
     }
 
     private function sendMail($to, $subject, $body)
@@ -464,5 +594,10 @@ class SinitPortal
 }
 
 class SinitTooManyAttempts extends RuntimeException
+{
+}
+
+/** The verification e-mail could not be sent (message is safe to show). */
+class SinitMailFailed extends RuntimeException
 {
 }
