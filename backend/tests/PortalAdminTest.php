@@ -221,23 +221,24 @@ function test_portal_registration_respects_switch_and_rate_limit()
 
     $p = new SinitPortal($db, ['allow_registration' => true, 'register_max_attempts' => 2, 'register_window_seconds' => 3600]);
     $u = $p->register([
-        'username' => '4917099901',
+        'username' => '+49 178 095678123',
         'password' => 'validpass1',
         'firstname' => 'Max',
         'lastname' => 'Mustermann',
         'email' => 'max@example.org',
     ], '5.5.5.5');
-    assert_eq('4917099901', $u['username']);
+    assert_eq('49178095678123', $u['username']);
     assert_eq('0.0000', $u['credit']);
     assert_eq(0, (int)$u['is_admin']);
     $sip = $p->sipAccount($u['id']);
-    assert_eq('4917099901', $sip['name']);
+    assert_eq('49178095678123', $sip['name']);
     assert_eq('validpass1', $sip['secret']);
-    assert_true($p->authenticate('4917099901', 'validpass1', '5.5.5.5') !== null, 'new user can log in');
+    assert_true($p->authenticate('49178095678123', 'validpass1', '5.5.5.5') !== null, 'new user can log in');
+    assert_true($p->authenticate('0178 095678123', 'validpass1', '5.5.5.5') !== null, 'login with national phone format');
 
-    // Duplicate username or invalid password fails (and consumes 2nd attempt on 5.5.5.5).
+    // Duplicate phone number in different formatting fails (and consumes 2nd attempt on 5.5.5.5).
     try {
-        $p->register(['username' => '4917099901', 'password' => 'validpass1'], '5.5.5.5');
+        $p->register(['username' => '0178095678123', 'password' => 'validpass1'], '5.5.5.5');
         throw new Exception('accepted duplicate');
     } catch (InvalidArgumentException $e) {
     }
@@ -248,8 +249,13 @@ function test_portal_registration_respects_switch_and_rate_limit()
     } catch (SinitTooManyAttempts $e) {
     }
     // Login on same IP is still allowed (separate bucket).
-    assert_true($p->authenticate('4917099901', 'validpass1', '5.5.5.5') !== null);
-    // Weak / SIP-unsafe passwords rejected on another IP.
+    assert_true($p->authenticate('49178095678123', 'validpass1', '5.5.5.5') !== null);
+    // Invalid phone number or weak / SIP-unsafe passwords rejected on another IP.
+    try {
+        $p->register(['username' => 'not-a-phone', 'password' => 'validpass1'], '6.6.6.6');
+        throw new Exception('accepted non-phone');
+    } catch (InvalidArgumentException $e) {
+    }
     foreach (['short', 'has space1', 'bad;semi1'] as $badPw) {
         try {
             $p->register(['username' => '4917099903', 'password' => $badPw], '6.6.6.6');

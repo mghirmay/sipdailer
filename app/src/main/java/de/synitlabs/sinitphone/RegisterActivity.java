@@ -1,5 +1,6 @@
 package de.synitlabs.sinitphone;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -19,7 +20,7 @@ import org.json.JSONObject;
 
 public class RegisterActivity extends AppCompatActivity {
 
-    private EditText etUsername, etPassword, etFirstName, etLastName, etEmail;
+    private EditText etUsername, etPassword, etFirstName;
     private Button btnRegister;
     private ImageButton btnServerSettings;
     private ProgressBar progressBar;
@@ -33,8 +34,6 @@ public class RegisterActivity extends AppCompatActivity {
         etUsername = findViewById(R.id.reg_username);
         etPassword = findViewById(R.id.reg_password);
         etFirstName = findViewById(R.id.reg_firstname);
-        etLastName = findViewById(R.id.reg_lastname);
-        etEmail = findViewById(R.id.reg_email);
         btnRegister = findViewById(R.id.btn_register);
         btnServerSettings = findViewById(R.id.btn_server_settings_reg);
         progressBar = findViewById(R.id.reg_progress);
@@ -82,31 +81,46 @@ public class RegisterActivity extends AppCompatActivity {
     }
 
     private void attemptRegister() {
-        String username = etUsername.getText().toString().trim();
-        String password = etPassword.getText().toString().trim();
-        String firstName = etFirstName.getText().toString().trim();
-        String lastName = etLastName.getText().toString().trim();
-        String email = etEmail.getText().toString().trim();
+        String phone = etUsername.getText().toString().trim();
+        String password = etPassword.getText().toString();
+        String name = etFirstName.getText().toString().trim();
 
-        if (username.isEmpty() || password.isEmpty()) {
-            Toast.makeText(this, "Username and password required", Toast.LENGTH_SHORT).show();
+        if (phone.isEmpty()) {
+            Toast.makeText(this, "Please enter your phone number", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (password.length() < 8 || password.length() > 80 || password.matches(".*[\\s;\\[\\]:@/].*")) {
+            Toast.makeText(this, "Password: 8-80 chars, no spaces or ; [ ] : @ /", Toast.LENGTH_LONG).show();
             return;
         }
 
         progressBar.setVisibility(View.VISIBLE);
         btnRegister.setEnabled(false);
 
-        apiClient.register(username, password, firstName, lastName, email, new MagnusApiClient.ApiCallback<JSONObject>() {
+        apiClient.register(phone, password, name, "", "", new MagnusApiClient.ApiCallback<JSONObject>() {
             @Override
             public void onSuccess(JSONObject result) {
                 progressBar.setVisibility(View.GONE);
-                Toast.makeText(RegisterActivity.this, "Registration Successful!", Toast.LENGTH_LONG).show();
-                
+                String sipUser = phone;
+                try {
+                    JSONObject data = result.optJSONObject("data");
+                    if (data != null) {
+                        sipUser = data.optString("sip-username", data.optString("accountcode", phone));
+                    }
+                } catch (Exception ignored) {}
+
                 SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(RegisterActivity.this).edit();
-                editor.putString("namePref", username);
+                editor.putString("loginUsernamePref", sipUser);
+                editor.putString("loginPasswordPref", password);
+                editor.putString("namePref", sipUser);
                 editor.putString("passPref", password);
+                editor.putBoolean("enabledPref", true);
                 editor.apply();
-                
+
+                Toast.makeText(RegisterActivity.this, "Account created: " + sipUser, Toast.LENGTH_SHORT).show();
+                Intent intent = new Intent(RegisterActivity.this, MainActivity.class);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(intent);
                 finish();
             }
 
@@ -114,7 +128,7 @@ public class RegisterActivity extends AppCompatActivity {
             public void onError(String error) {
                 progressBar.setVisibility(View.GONE);
                 btnRegister.setEnabled(true);
-                Toast.makeText(RegisterActivity.this, "Registration Failed: " + error, Toast.LENGTH_LONG).show();
+                Toast.makeText(RegisterActivity.this, "Registration failed: " + error, Toast.LENGTH_LONG).show();
             }
         });
     }

@@ -1,16 +1,30 @@
 <?php
 /**
- * SinitPower Web Portal - Fixed Login & Added History
+ * sinitPHONE Web Portal - Sign In, Registration & Billing Dashboard
  */
 
-$configFile = __DIR__ . '/config.php';
-if (!file_exists($configFile)) {
-    define('PAYPAL_NAME', 'sinitpower@gmail.com');
-} else {
-    require_once $configFile;
+$allow_registration = false;
+$paypal_id = 'sinitpower@gmail.com';
+$bootstrapFile = __DIR__ . '/sinitphone_bootstrap.php';
+if (is_file($bootstrapFile)) {
+    try {
+        require_once $bootstrapFile;
+        $allow_registration = (bool)sinitphone_config('allow_registration');
+        $cfgPaypal = sinitphone_config('paypal_name');
+        if (is_string($cfgPaypal) && $cfgPaypal !== '') {
+            $paypal_id = $cfgPaypal;
+        }
+    } catch (Throwable $e) {
+        // Fallback to Phase-0 config.php before sinitphone config is present.
+    }
 }
-
-$paypal_id = defined('PAYPAL_NAME') ? PAYPAL_NAME : 'sinitpower@gmail.com';
+$configFile = __DIR__ . '/config.php';
+if (file_exists($configFile)) {
+    require_once $configFile;
+    if ($paypal_id === 'sinitpower@gmail.com' && defined('PAYPAL_NAME')) {
+        $paypal_id = PAYPAL_NAME;
+    }
+}
 $is_email = strpos($paypal_id, '@') !== false;
 ?>
 <!DOCTYPE html>
@@ -48,13 +62,25 @@ $is_email = strpos($paypal_id, '@') !== false;
                 <p class="text-secondary small">Secure SIP & Billing Dashboard</p>
             </div>
 
-            <!-- LOGIN CARD -->
+            <!-- LOGIN / REGISTER CARD -->
             <div id="loginCard" class="card p-4">
+                <?php if ($allow_registration): ?>
+                <ul class="nav nav-pills nav-fill mb-4" role="tablist">
+                    <li class="nav-item">
+                        <button type="button" class="nav-link active fw-bold" id="tabLoginBtn" onclick="switchAuthMode('login')">Sign In</button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" class="nav-link fw-bold" id="tabRegisterBtn" onclick="switchAuthMode('register')">Create Account</button>
+                    </li>
+                </ul>
+                <?php else: ?>
                 <h5 class="mb-4 text-center fw-bold">Sign In</h5>
+                <?php endif; ?>
+
                 <form id="loginForm">
                     <div class="mb-3">
-                        <label class="form-label small fw-bold">USERNAME</label>
-                        <input type="text" id="username" class="form-control" required placeholder="name@domain.com">
+                        <label class="form-label small fw-bold">PHONE NUMBER OR USERNAME</label>
+                        <input type="text" id="username" class="form-control" required placeholder="49178095678123">
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold">PASSWORD</label>
@@ -66,6 +92,26 @@ $is_email = strpos($paypal_id, '@') !== false;
                     </div>
                     <button type="submit" id="loginBtn" class="btn btn-primary w-100 py-2 fw-bold">Sign In</button>
                 </form>
+
+                <?php if ($allow_registration): ?>
+                <form id="registerForm" class="hidden">
+                    <p class="text-secondary small mb-3">Register with your phone number to start calling.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">PHONE NUMBER</label>
+                        <input type="tel" id="regUsername" class="form-control" required placeholder="49178095678123">
+                        <div class="form-text">e.g. 49178095678123 or 0178095678123</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">PASSWORD</label>
+                        <input type="password" id="regPassword" class="form-control" required minlength="8" maxlength="80" placeholder="At least 8 characters, no spaces">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">YOUR NAME (OPTIONAL)</label>
+                        <input type="text" id="regName" class="form-control" maxlength="100" placeholder="e.g. Samuel">
+                    </div>
+                    <button type="submit" id="registerBtn" class="btn btn-success w-100 py-2 fw-bold">Create Account</button>
+                </form>
+                <?php endif; ?>
             </div>
 
             <!-- DASHBOARD CARD -->
@@ -221,12 +267,18 @@ function updateUI(data, calls) {
     body.innerHTML = '';
     if (calls) {
         calls.forEach(c => {
-            body.innerHTML += `<tr>
-                <td>${c.starttime.substring(5,16)}</td>
-                <td>${c.calledstation}</td>
-                <td>${Math.floor(c.sessiontime/60)}m ${c.sessiontime%60}s</td>
-                <td class="fw-bold text-primary">€${parseFloat(c.sessionbill).toFixed(3)}</td>
-            </tr>`;
+            const tr = document.createElement('tr');
+            const tdDate = document.createElement('td');
+            tdDate.textContent = (c.starttime || '').substring(5, 16);
+            const tdDest = document.createElement('td');
+            tdDest.textContent = c.calledstation || '';
+            const tdDur = document.createElement('td');
+            tdDur.textContent = Math.floor(c.sessiontime / 60) + 'm ' + (c.sessiontime % 60) + 's';
+            const tdCost = document.createElement('td');
+            tdCost.className = 'fw-bold text-primary';
+            tdCost.textContent = '€' + parseFloat(c.sessionbill).toFixed(3);
+            tr.append(tdDate, tdDest, tdDur, tdCost);
+            body.appendChild(tr);
         });
     }
     
@@ -247,6 +299,25 @@ window.addEventListener('load', () => {
         document.getElementById('rememberMe').checked = true;
     }
 });
+
+function switchAuthMode(mode) {
+    const loginForm = document.getElementById('loginForm');
+    const regForm = document.getElementById('registerForm');
+    const tabLogin = document.getElementById('tabLoginBtn');
+    const tabReg = document.getElementById('tabRegisterBtn');
+    if (!regForm) return;
+    if (mode === 'register') {
+        loginForm.classList.add('hidden');
+        regForm.classList.remove('hidden');
+        tabLogin.classList.remove('active');
+        tabReg.classList.add('active');
+    } else {
+        regForm.classList.add('hidden');
+        loginForm.classList.remove('hidden');
+        tabReg.classList.remove('active');
+        tabLogin.classList.add('active');
+    }
+}
 
 document.getElementById('loginForm').onsubmit = function(e) {
     e.preventDefault();
@@ -270,6 +341,44 @@ document.getElementById('loginForm').onsubmit = function(e) {
         } else alert(res.message);
     });
 };
+
+const registerForm = document.getElementById('registerForm');
+if (registerForm) {
+    registerForm.onsubmit = function(e) {
+        e.preventDefault();
+        const phone = document.getElementById('regUsername').value.trim();
+        const pass = document.getElementById('regPassword').value;
+        const name = document.getElementById('regName').value.trim();
+        if (!phone) return alert('Please enter your phone number.');
+        if (pass.length < 8 || pass.length > 80 || /[\s;\[\]:@\/]/.test(pass)) {
+            return alert('Password: 8-80 characters, no spaces or ; [ ] : @ /');
+        }
+        const btn = document.getElementById('registerBtn');
+        btn.disabled = true;
+        const formData = new FormData();
+        formData.append('action', 'register');
+        formData.append('username', phone);
+        formData.append('password', pass);
+        formData.append('firstname', name);
+
+        fetch('api.php', { method: 'POST', body: formData })
+        .then(r => r.json())
+        .then(res => {
+            btn.disabled = false;
+            if (res.status === 'success') {
+                currentUser = (res.data && (res.data.accountcode || res.data['sip-username'])) || phone;
+                currentPass = pass;
+                updateUI(res.data, []);
+            } else {
+                alert(res.message || 'Registration failed');
+            }
+        })
+        .catch(() => {
+            btn.disabled = false;
+            alert('Network error, please try again.');
+        });
+    };
+}
 
 document.getElementById('refillForm').onsubmit = function(e) {
     e.preventDefault();

@@ -15,6 +15,7 @@ class SinitPortal
     {
         $this->db = $db;
         $this->cfg = $config + [
+            'default_country_code' => '49',
             'login_max_attempts' => 8,
             'login_window_seconds' => 900,
             'register_max_attempts' => 5,
@@ -23,6 +24,12 @@ class SinitPortal
             'min_refill' => 25,
             'max_refill' => 500,
         ];
+    }
+
+    private function rateLimitKey($username)
+    {
+        $norm = SinitBilling::normalizeNumber($username, $this->cfg['default_country_code']);
+        return $norm !== null ? $norm : trim((string)$username);
     }
 
     /** True if this username/IP has used up its failed attempts. */
@@ -53,11 +60,14 @@ class SinitPortal
         if ($username === '' || $password === '') {
             return null;
         }
-        if ($this->isLockedOut($username, $ip)) {
+        $limitKey = $this->rateLimitKey($username);
+        if ($this->isLockedOut($limitKey, $ip)) {
             throw new SinitTooManyAttempts('Too many failed logins, try again later');
         }
-        $st = $this->db->prepare('SELECT * FROM users WHERE username = ? OR (email <> \'\' AND email = ?) ORDER BY username = ? DESC LIMIT 1');
-        $st->execute([$username, $username, $username]);
+        $norm = SinitBilling::normalizeNumber($username, $this->cfg['default_country_code']);
+        $st = $this->db->prepare('SELECT * FROM users WHERE username = ? OR (? IS NOT NULL AND username = ?) OR (email <> \'\' AND email = ?)
+            ORDER BY username = ? DESC LIMIT 1');
+        $st->execute([$username, $norm, $norm, $username, $username]);
         $user = $st->fetch();
         if (!$user || !(int)$user['active'] || !SinitPasswords::verify($password, $user['password_hash'])
             || ($requireAdmin && !(int)$user['is_admin'])) {
@@ -65,10 +75,10 @@ class SinitPortal
                 // Same work as a real check, so response times don't reveal which usernames exist.
                 password_verify($password, '$2y$12$OViyioRbM22yXjiVAD87EetPn0MKe0zGqBeZeWk/TUy3uwB3vBVne');
             }
-            $this->db->prepare('INSERT INTO login_attempts (username, ip) VALUES (?, ?)')->execute([$username, (string)$ip]);
+            $this->db->prepare('INSERT INTO login_attempts (username, ip) VALUES (?, ?)')->execute([$limitKey, (string)$ip]);
             return null;
         }
-        $this->db->prepare('DELETE FROM login_attempts WHERE username = ? AND ip = ?')->execute([$username, (string)$ip]);
+        $this->db->prepare('DELETE FROM login_attempts WHERE username = ? AND ip = ?')->execute([$limitKey, (string)$ip]);
         if (SinitPasswords::needsRehash($user['password_hash'])) {
             $hash = SinitPasswords::hash($password);
             $this->db->prepare('UPDATE users SET password_hash = ?, password_source = \'local\' WHERE id = ?')->execute([$hash, $user['id']]);
@@ -171,9 +181,9 @@ class SinitPortal
         $this->db->prepare('INSERT INTO login_attempts (username, ip) VALUES (?, ?)')
             ->execute([self::REGISTER_ATTEMPT_USER, (string)$ip]);
 
-        $username = trim((string)($in['username'] ?? ''));
-        if ($username === '' || strlen($username) > 64 || !SinitSipConfig::validPeerName($username)) {
-            throw new InvalidArgumentException('Username may only contain letters, digits and _ . @ + -');
+        $username = SinitBilling::normalizeNumber($in['username'] ?? '', $this->cfg['default_country_code']);
+        if ($username === null || strlen($username) > 64) {
+            throw new InvalidArgumentException('Please enter a valid phone number (e.g. 491781234567)');
         }
         $password = (string)($in['password'] ?? '');
         if (strlen($password) < 8 || strlen($password) > 80 || preg_match('/[\s;\[\]:@\/]/', $password)) {
