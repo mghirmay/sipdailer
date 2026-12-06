@@ -195,8 +195,9 @@ The old `register` action answers "please update the app". Password sign-in stil
 `AGI(sinitphone.php,verify)` confirms the open verification for the caller ID and the call is rejected
 unanswered (`Hangup(17)`). A verification is only confirmed when exactly one is open for that number. Only
 calls arriving on that trunk peer count (`allowguest=no` in `sip.conf`). Set `verify.number` once it works;
-while it is empty, new accounts confirm by e-mail code and call out with the caller ID hidden
-(`users.phone_verified = 0`) until they sign in once by call.
+while it is empty, new accounts confirm their e-mail by code (the phone number is taken as entered) and call
+out with the caller ID hidden (`users.phone_verified = 0`, switch: `hide_unverified_caller_id`) until they
+sign in once by call.
 
 **Upgrade an existing server** (order matters: the database first, the AGI reads `phone_verified`):
 ```bash

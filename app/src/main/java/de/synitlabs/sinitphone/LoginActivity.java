@@ -72,6 +72,7 @@ public class LoginActivity extends AppCompatActivity {
         btnGoRegister.setOnClickListener(v -> startActivity(new Intent(this, RegisterActivity.class)));
 
         loadVerifyMethods();
+        DevicePhoneNumber.attach(this, etUsername, findViewById(R.id.login_phone_hint));
     }
 
     private void updateApiUrl() {

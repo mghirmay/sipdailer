@@ -343,6 +343,8 @@ function test_registration_by_email_when_no_call_number_hides_caller_id()
     $router = new SinitCallRouter($db, []);
     assert_eq('1', $router->route('4917099905', '00491701234567')['SP_HIDE_CID']);
     assert_eq('0', $router->route('4917000001', '00491701234567')['SP_HIDE_CID']);
+    $show = new SinitCallRouter($db, ['hide_unverified_caller_id' => false]);
+    assert_eq('0', $show->route('4917099905', '00491701234567')['SP_HIDE_CID'], 'switched off');
     // Signing in later by call confirms the number.
     $p2 = verify_portal($db, $sent);
     $r2 = $p2->startVerification(['username' => '4917099905', 'method' => 'call', 'client' => 'app'], '6.6.6.6');

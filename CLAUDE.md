@@ -68,6 +68,8 @@ Source is under `app/src/main/java/de/synitlabs/sinitphone/` (single package, no
   (`loginPasswordPref`) and the SIP password (`passPref`). Signing in on a new device rotates the secret.
   Password login remains behind "Sign in with password (older accounts)". Login is skippable (`btnSkip`).
   `allowBackup=false` so the secret never moves to another device via Android backup.
+  `DevicePhoneNumber` pre-fills the phone field from the SIM (READ_PHONE_NUMBERS, asked once; often null,
+  then the user types it) — a convenience only, not a verification.
 
 - **`MagnusApiClient.java`** — Thin OkHttp wrapper around `https://<domainPref><apiPathPref>`
   (`/webAPI/api.php` on the server; `/webAPI/magnusbillingApi.php` stays an alias). Actions: `login`,

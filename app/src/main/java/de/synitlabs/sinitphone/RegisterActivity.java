@@ -44,6 +44,7 @@ public class RegisterActivity extends AppCompatActivity {
 
         updateApiUrl();
         loadVerifyMethods();
+        DevicePhoneNumber.attach(this, etUsername, findViewById(R.id.reg_phone_hint));
 
         btnRegister.setOnClickListener(v -> attemptRegister());
         btnServerSettings.setOnClickListener(v -> ApiConfig.showServerSettingsDialog(this, () -> {

@@ -16,6 +16,7 @@ class SinitCallRouter
             'max_call_seconds' => 7200,
             'min_call_seconds' => 10,
             'max_concurrent_calls' => 1,
+            'hide_unverified_caller_id' => true,
         ];
     }
 
@@ -38,8 +39,8 @@ class SinitCallRouter
             return $vars;
         }
         $vars['SP_USER_ID'] = (string)$acct['user_id'];
-        // Number not confirmed by call: don't present it as caller ID.
-        $vars['SP_HIDE_CID'] = (int)$acct['phone_verified'] ? '0' : '1';
+        // Number not confirmed by call: don't present it as caller ID (unless switched off in the config).
+        $vars['SP_HIDE_CID'] = (!(int)$acct['phone_verified'] && $this->cfg['hide_unverified_caller_id']) ? '1' : '0';
         if (!(int)$acct['sip_active'] || !(int)$acct['user_active']) {
             $vars['SP_RESULT'] = 'inactive';
             return $vars;

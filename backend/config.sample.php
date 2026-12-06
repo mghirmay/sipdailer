@@ -85,6 +85,9 @@ return [
         'window_seconds' => 3600,        // ... within this window
     ],
     'portal_session_seconds' => 43200,
+    // Accounts whose phone number was not confirmed by call (users.phone_verified = 0) call out with the
+    // caller ID hidden, so nobody can present someone else's number. false = show the number they entered.
+    'hide_unverified_caller_id' => true,
 
     // E-mails (welcome, sign-in codes). Sent with PHP mail() -> msmtp (see backend/README.md); with Gmail the
     // sender must be the Gmail account itself.
