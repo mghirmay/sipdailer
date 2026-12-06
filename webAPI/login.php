@@ -4,7 +4,7 @@
  */
 
 $allow_registration = false;
-$paypal_id = 'sinitpower@gmail.com';
+$paypal_id = 'synitlab@gmail.com';
 $bootstrapFile = __DIR__ . '/sinitphone_bootstrap.php';
 if (is_file($bootstrapFile)) {
     try {
@@ -21,7 +21,7 @@ if (is_file($bootstrapFile)) {
 $configFile = __DIR__ . '/config.php';
 if (file_exists($configFile)) {
     require_once $configFile;
-    if ($paypal_id === 'sinitpower@gmail.com' && defined('PAYPAL_NAME')) {
+    if ($paypal_id === 'synitlab@gmail.com' && defined('PAYPAL_NAME')) {
         $paypal_id = PAYPAL_NAME;
     }
 }

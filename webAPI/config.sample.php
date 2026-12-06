@@ -6,7 +6,7 @@ define('MAGNUS_API_KEY', 'YOUR_API_KEY');
 define('MAGNUS_API_SECRET', 'YOUR_API_SECRET');
 define('MAGNUS_BASE_URL', 'https://synitlabs.de/mbilling');
 
-define('PAYPAL_NAME', 'sinitpower@gmail.com');
+define('PAYPAL_NAME', 'synitlab@gmail.com');
 
 
 // Pending PayPal refill requests (manual_refill) are appended here as JSON lines. The directory must be

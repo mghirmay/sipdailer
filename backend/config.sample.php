@@ -64,7 +64,7 @@ return [
 
     // Portal / API. Requests over plain HTTP are refused unless this is false.
     'require_https' => true,
-    'paypal_name' => 'sinitpower@gmail.com',
+    'paypal_name' => 'synitlab@gmail.com',
     'min_refill'  => 25,
     'max_refill'  => 500,
     // Failed logins per username+IP within login_window_seconds before further attempts are refused.
