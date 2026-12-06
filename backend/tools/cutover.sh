@@ -26,12 +26,12 @@ for f in api.php sinitphone_bootstrap.php magnusbillingApi.php admin/index.php; 
   php -l "$WEBSRC/$f" >/dev/null || die "syntax error in $f"
 done
 grep -q 'require __DIR__ . '"'"'/api.php'"'"'' "$WEBSRC/magnusbillingApi.php" || die "$WEBSRC/magnusbillingApi.php is not the alias version"
-ast "core show version" | grep -q Asterisk || die "Asterisk not reachable"
+grep -q Asterisk <<< "$(ast "core show version")" || die "Asterisk not reachable"
 for inc in sip_magnus_user.conf sip_magnus.conf sip_magnus_register.conf; do
   grep -qE "^#include +\"?$inc\"?" $ETC/sip.conf || die "$ETC/sip.conf has no '#include $inc' (already switched?)"
 done
 [[ -f $ETC/extensions_sinitphone.conf ]] || die "$ETC/extensions_sinitphone.conf missing (Phase 3)"
-ast "dialplan show sinitphone-hangup" | grep -q sinitphone.php || die "dialplan [sinitphone-hangup] not loaded (Phase 3)"
+grep -q sinitphone.php <<< "$(ast "dialplan show sinitphone-hangup")" || die "dialplan [sinitphone-hangup] not loaded (Phase 3)"
 php -r 'require "/opt/sinitphone/lib/bootstrap.php"; exit(sinitphone_db()->query("SELECT v FROM meta WHERE k = '"'"'cutover_at'"'"'")->fetchColumn() === false ? 0 : 1);' \
   || die "sinitphone.meta.cutover_at is already set"
 
