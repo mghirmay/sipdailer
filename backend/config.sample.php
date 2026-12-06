@@ -74,4 +74,8 @@ return [
     'allow_registration'      => false,
     'register_max_attempts'   => 5,
     'register_window_seconds' => 3600,
+
+    // Override MagnusBilling's initblock/billingblock (1/1) during migration: 60/60 = per-minute billing.
+    'rate_min_seconds'       => 60,
+    'rate_increment_seconds' => 60,
 ];

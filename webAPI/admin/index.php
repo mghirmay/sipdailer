@@ -358,7 +358,7 @@ $tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'users';
     Numbers without a rate can't be called.</p>
   <div class="card"><table class="table mb-0">
     <thead><tr><th>Prefix</th><th>Destination</th><th>€/min</th><th>Min s</th><th>Step s</th><th>Trunk</th><th>Active</th><th></th></tr></thead>
-    <?php foreach (array_merge($rates, [['id' => 0, 'prefix' => '', 'destination' => '', 'price_per_min' => '', 'min_seconds' => 1, 'increment_seconds' => 1, 'trunk_id' => $trunks[0]['id'] ?? 0, 'active' => 1]]) as $r):
+    <?php foreach (array_merge($rates, [['id' => 0, 'prefix' => '', 'destination' => '', 'price_per_min' => '', 'min_seconds' => 60, 'increment_seconds' => 60, 'trunk_id' => $trunks[0]['id'] ?? 0, 'active' => 1]]) as $r):
         $f = 'rate' . (int)$r['id']; ?>
       <tr>
         <td><input form="<?= $f ?>" name="prefix" class="form-control form-control-sm" value="<?= h($r['prefix']) ?>" size="8" <?= $r['id'] ? '' : 'placeholder="new"' ?>></td>

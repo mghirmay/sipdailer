@@ -74,8 +74,8 @@ CREATE TABLE IF NOT EXISTS rates (
     prefix            VARCHAR(20)  NOT NULL,           -- international format without 00, e.g. 491
     destination       VARCHAR(100) NOT NULL DEFAULT '',
     price_per_min     DECIMAL(10,4) NOT NULL,
-    min_seconds       INT UNSIGNED NOT NULL DEFAULT 1, -- MagnusBilling initblock
-    increment_seconds INT UNSIGNED NOT NULL DEFAULT 1, -- MagnusBilling billingblock
+    min_seconds       INT UNSIGNED NOT NULL DEFAULT 60, -- 1st billing block (60 = per-minute)
+    increment_seconds INT UNSIGNED NOT NULL DEFAULT 60, -- subsequent blocks (60 = per-minute)
     trunk_id          INT UNSIGNED NOT NULL,
     active            TINYINT(1)   NOT NULL DEFAULT 1,
     PRIMARY KEY (id),

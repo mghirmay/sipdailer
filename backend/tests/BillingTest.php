@@ -37,6 +37,22 @@ function test_billable_seconds()
     assert_eq(30, SinitBilling::billableSeconds(5, 30, 6));
     assert_eq(36, SinitBilling::billableSeconds(31, 30, 6));
     assert_eq(60, SinitBilling::billableSeconds(61, 60, 60) - 60);
+    assert_eq(60, SinitBilling::billableSeconds(5, 60, 60), '5s -> 1 min');
+    assert_eq(60, SinitBilling::billableSeconds(60, 60, 60), '60s -> 1 min');
+    assert_eq(120, SinitBilling::billableSeconds(61, 60, 60), '61s -> 2 min');
+}
+
+function test_per_minute_billing_and_credit_limits()
+{
+    $de = rate('0.10', 60, 60);
+    assert_eq('0.0000', SinitBilling::cost(0, $de));
+    assert_eq('0.1000', SinitBilling::cost(5, $de), '5s -> 1 min');
+    assert_eq('0.1000', SinitBilling::cost(60, $de), '60s -> 1 min');
+    assert_eq('0.2000', SinitBilling::cost(61, $de), '61s -> 2 min');
+    assert_eq(0, SinitBilling::maxSeconds('0.0900', $de, 7200), 'cannot afford first full minute');
+    assert_eq(60, SinitBilling::maxSeconds('0.1000', $de, 7200), 'exact 1 min');
+    assert_eq(60, SinitBilling::maxSeconds('0.1900', $de, 7200), '1 min, cannot afford 2nd min');
+    assert_eq(120, SinitBilling::maxSeconds('0.2000', $de, 7200), 'exact 2 min');
 }
 
 /** Same calls as the MagnusBilling records in the fixture (per-second billing, no connect charge). */

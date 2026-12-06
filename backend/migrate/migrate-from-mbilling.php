@@ -39,7 +39,8 @@ class MbillingMigration
         $this->src = $src;
         $this->dst = $dst;
         $this->opts = $opts + ['dry_run' => false, 'trunk_id' => 1, 'plan_id' => null,
-            'refill_log' => null, 'force_after_cutover' => false];
+            'refill_log' => null, 'force_after_cutover' => false,
+            'rate_min_seconds' => null, 'rate_increment_seconds' => null];
     }
 
     public function run()
@@ -315,9 +316,11 @@ class MbillingMigration
             if ((float)$r['connectcharge'] != 0) {
                 $this->warnings[] = "rate {$r['prefix']} has a connect charge ({$r['connectcharge']}) that is NOT migrated";
             }
+            $minSec = $this->opts['rate_min_seconds'] !== null ? max(1, (int)$this->opts['rate_min_seconds']) : max(1, (int)$r['initblock']);
+            $incSec = $this->opts['rate_increment_seconds'] !== null ? max(1, (int)$this->opts['rate_increment_seconds']) : max(1, (int)$r['billingblock']);
             $upsert->execute([(int)$r['id'], (string)$r['prefix'], (string)$r['destination'],
                 SinitBilling::fromUnits(SinitBilling::toUnits($r['price'])),
-                max(1, (int)$r['initblock']), max(1, (int)$r['billingblock']), $this->trunkId,
+                $minSec, $incSec, $this->trunkId,
                 ((int)$r['status'] === 1) ? 1 : 0]);
             $this->count('rates upserted');
         }
@@ -440,18 +443,22 @@ class MbillingMigration
 // ------------------------------------------------------------------- CLI
 
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
-    $o = getopt('', ['dry-run', 'trunk-id:', 'plan-id:', 'no-refill-log', 'force-after-cutover', 'help']);
+    $o = getopt('', ['dry-run', 'trunk-id:', 'plan-id:', 'no-refill-log', 'force-after-cutover', 'min-seconds:', 'increment-seconds:', 'help']);
     if (isset($o['help'])) {
-        echo "Usage: php migrate-from-mbilling.php [--dry-run] [--trunk-id=1] [--plan-id=N] [--no-refill-log] [--force-after-cutover]\n";
+        echo "Usage: php migrate-from-mbilling.php [--dry-run] [--trunk-id=1] [--plan-id=N] [--no-refill-log] [--force-after-cutover] [--min-seconds=N] [--increment-seconds=N]\n";
         exit(0);
     }
     try {
+        $cfgMin = sinitphone_config('rate_min_seconds');
+        $cfgInc = sinitphone_config('rate_increment_seconds');
         $m = new MbillingMigration(sinitphone_db('mbilling_db'), sinitphone_db('db'), [
             'dry_run' => isset($o['dry-run']),
             'trunk_id' => isset($o['trunk-id']) ? (int)$o['trunk-id'] : 1,
             'plan_id' => isset($o['plan-id']) ? (int)$o['plan-id'] : null,
             'refill_log' => isset($o['no-refill-log']) ? null : sinitphone_config('refill_request_log'),
             'force_after_cutover' => isset($o['force-after-cutover']),
+            'rate_min_seconds' => isset($o['min-seconds']) ? (int)$o['min-seconds'] : $cfgMin,
+            'rate_increment_seconds' => isset($o['increment-seconds']) ? (int)$o['increment-seconds'] : $cfgInc,
         ]);
         $result = $m->run();
         echo isset($o['dry-run']) ? "DRY RUN (rolled back)\n" : "Migration committed\n";

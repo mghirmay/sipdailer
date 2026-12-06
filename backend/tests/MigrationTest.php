@@ -123,3 +123,13 @@ function test_migration_needs_plan_choice_when_customers_differ()
     $res = (new MbillingMigration($src, $dst, ['plan_id' => 1]))->run();
     assert_eq(5, $res['report']['rates upserted']);
 }
+
+function test_migration_overrides_billing_blocks_to_per_minute()
+{
+    list($src, $dst) = migrate_fixture(['rate_min_seconds' => 60, 'rate_increment_seconds' => 60]);
+    $rates = $dst->query('SELECT min_seconds, increment_seconds FROM rates')->fetchAll();
+    foreach ($rates as $r) {
+        assert_eq(60, (int)$r['min_seconds']);
+        assert_eq(60, (int)$r['increment_seconds']);
+    }
+}

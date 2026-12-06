@@ -201,8 +201,8 @@ class SinitAdmin
             $prefix,
             self::text($in['destination'] ?? '', 100, 'destination', true),
             self::money($in['price_per_min'] ?? '', 'price'),
-            max(1, (int)($in['min_seconds'] ?? 1)),
-            max(1, (int)($in['increment_seconds'] ?? 1)),
+            max(1, (int)($in['min_seconds'] ?? 60)),
+            max(1, (int)($in['increment_seconds'] ?? 60)),
             (int)($in['trunk_id'] ?? 0),
             empty($in['active']) ? 0 : 1,
         ];

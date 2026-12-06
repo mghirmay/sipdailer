@@ -28,11 +28,17 @@ $rateSt = $mb->prepare('SELECT p.prefix, r.rateinitial AS price_per_min, r.initb
     FROM pkg_rate r JOIN pkg_prefix p ON p.id = r.id_prefix JOIN pkg_user u ON u.id_plan = r.id_plan
     WHERE u.id = ? AND ? LIKE CONCAT(p.prefix, \'%\') ORDER BY LENGTH(p.prefix) DESC LIMIT 1');
 
+$cfgMin = sinitphone_config('rate_min_seconds');
+$cfgInc = sinitphone_config('rate_increment_seconds');
 $diffs = 0;
-printf("%-19s %-12s %-16s %6s %10s %10s  %s\n", 'started', 'user', 'number', 'sec', 'new', 'mbilling', '');
+printf("%-19s %-12s %-16s %6s %10s %10s  %s\n", 'started', 'user', 'number', 'sec', 'new', 'expected', '');
 foreach ($st as $c) {
     $rateSt->execute([(int)$c['mbilling_id'], $c['called_number']]);
     $r = $rateSt->fetch();
+    if ($r) {
+        if ($cfgMin !== null) $r['min_seconds'] = max(1, (int)$cfgMin);
+        if ($cfgInc !== null) $r['increment_seconds'] = max(1, (int)$cfgInc);
+    }
     $expected = $r ? SinitBilling::cost((int)$c['seconds'], $r) : null;
     $ok = $expected !== null ? $expected === $c['cost'] : ((float)$c['cost'] == 0.0);
     if (!$ok) {
